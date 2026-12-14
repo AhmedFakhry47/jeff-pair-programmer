@@ -1,0 +1,72 @@
+{
+  "categorical": [
+    "rule",
+    "provider",
+    "category",
+    "severity",
+    "lang"
+  ],
+  "crosses": [
+    [
+      "rule",
+      "lang"
+    ],
+    [
+      "rule",
+      "severity"
+    ]
+  ],
+  "intercept": -0.768515,
+  "metrics": {
+    "baseline_auc": 0.6887,
+    "beats_baseline": true,
+    "held_out_auc": 0.7037,
+    "positives": 187,
+    "records": 400
+  },
+  "numeric_scale": {
+    "buffer_lines_bucket": 0.1,
+    "confidence": 1.0,
+    "has_fix": 1.0,
+    "indent": 0.25,
+    "line_len": 0.01,
+    "lnum_bucket": 0.1,
+    "position_in_list": 0.2
+  },
+  "version": 1,
+  "weights": {
+    "buffer_lines_bucket": 0.218763,
+    "category=best_practices": -0.003622,
+    "confidence": -0.002536,
+    "has_fix": 0.449744,
+    "indent": 0.221035,
+    "lang=javascript": 0.377611,
+    "lang=lua": 0.191343,
+    "lang=python": -0.572576,
+    "line_len": -0.482851,
+    "lnum_bucket": 0.046638,
+    "position_in_list": 0.194028,
+    "provider=rules": -0.003622,
+    "rule=R001": 0.197426,
+    "rule=R001&lang=javascript": -0.052948,
+    "rule=R001&lang=lua": -0.353392,
+    "rule=R001&lang=python": 0.603766,
+    "rule=R001&severity=warning": 0.197426,
+    "rule=R002": -0.790785,
+    "rule=R002&lang=javascript": -0.674291,
+    "rule=R002&lang=lua": 0.043386,
+    "rule=R002&lang=python": -0.159879,
+    "rule=R002&severity=warning": -0.790785,
+    "rule=R004": 0.252319,
+    "rule=R004&lang=javascript": 0.79683,
+    "rule=R004&lang=lua": 0.791064,
+    "rule=R004&lang=python": -1.335575,
+    "rule=R004&severity=warning": 0.252319,
+    "rule=R005": 0.337418,
+    "rule=R005&lang=javascript": 0.30802,
+    "rule=R005&lang=lua": -0.289715,
+    "rule=R005&lang=python": 0.319113,
+    "rule=R005&severity=warning": 0.337418,
+    "severity=warning": -0.003622
+  }
+}

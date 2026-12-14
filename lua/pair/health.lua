@@ -131,6 +131,22 @@ function M.check()
     end
   end
 
+  -- Ranker ------------------------------------------------------------------
+  start_fn("acceptance ranker")
+  local ranker = require("pair.core.ranker")
+  if not cfg.ranker.enabled then
+    info_fn("disabled - using hand-written confidences")
+  elseif ranker.is_loaded() then
+    local metrics = (ranker.model().metrics or {})
+    ok_fn(string.format(
+      "loaded: %d records, held-out AUC %s vs baseline %s",
+      metrics.records or 0, tostring(metrics.held_out_auc), tostring(metrics.baseline_auc)
+    ))
+  else
+    info_fn(string.format("no model at %s - using hand-written confidences", ranker.path()))
+    info_fn("train one with: cd tools && uv run pair-ranker train")
+  end
+
   -- Privacy -----------------------------------------------------------------
   -- This section must state exactly what is sent where (ISS-021). The plugin
   -- previously claimed "no network code at all"; that stopped being true when

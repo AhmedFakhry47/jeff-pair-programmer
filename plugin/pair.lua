@@ -58,6 +58,23 @@ command("PairAsk", function(opts)
   )
 end, { range = true, nargs = "*", desc = "Ask about the selected lines" })
 
+command("PairFeedback", function()
+  local feedback = require("pair.core.feedback")
+  local enabled = require("pair.config").get().feedback.enabled
+  vim.notify(
+    string.format(
+      "pair.nvim feedback\n  enabled: %s\n  path: %s\n  records: %d",
+      tostring(enabled), feedback.path(), feedback.count()
+    ),
+    vim.log.levels.INFO
+  )
+end, { desc = "Show the feedback log location and size" })
+
+command("PairFeedbackClear", function()
+  require("pair.core.feedback").clear()
+  vim.notify("pair.nvim: feedback log deleted", vim.log.levels.INFO)
+end, { desc = "Delete the feedback log" })
+
 command("PairDebug", function()
   local info = require("pair").debug_info()
   vim.notify(vim.inspect(info), vim.log.levels.INFO)

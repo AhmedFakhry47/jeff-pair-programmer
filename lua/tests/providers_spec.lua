@@ -221,3 +221,37 @@ describe("stale result rejection", function()
     vim.api.nvim_buf_delete(bufnr, { force = true })
   end)
 end)
+
+describe("sidecar boundary (ISS-022)", function()
+  it("no plugin source shells out to python or uv", function()
+    local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
+    local offenders = {}
+
+    for _, dir in ipairs({ "/lua/pair", "/plugin" }) do
+      local files = vim.fn.globpath(root .. dir, "**/*.lua", false, true)
+      for _, file in ipairs(files) do
+        local fd = io.open(file, "r")
+        if fd then
+          local content = fd:read("*a")
+          fd:close()
+          -- Comments legitimately mention the CLI; executable references do not.
+          for _, pattern in ipairs({ 'vim%.system%([^)]*"python', 'vim%.system%([^)]*"uv"', 'os%.execute%([^)]*python', 'io%.popen%([^)]*python' }) do
+            if content:match(pattern) then
+              table.insert(offenders, vim.fn.fnamemodify(file, ":t") .. " -> " .. pattern)
+            end
+          end
+        end
+      end
+    end
+
+    expect.equal(#offenders, 0, "the plugin must never require Python at runtime: " .. table.concat(offenders, ", "))
+  end)
+
+  it("the ranker reads data, it does not execute anything", function()
+    local fd = io.open(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/pair/core/ranker.lua", "r")
+    local content = fd:read("*a")
+    fd:close()
+    expect.falsy(content:match("vim%.system"), "ranker must not spawn processes")
+    expect.falsy(content:match("os%.execute"), "ranker must not spawn processes")
+  end)
+end)

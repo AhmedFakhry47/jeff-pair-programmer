@@ -1,4 +1,4 @@
-.PHONY: test smoke lint format eval eval-update check all
+.PHONY: test smoke lint format eval eval-update ranker sidecar-test check all
 
 NVIM ?= nvim
 PLUGIN_DIR := $(shell pwd)
@@ -49,6 +49,19 @@ format:
 		stylua --check lua plugin tests; \
 	else \
 		echo "stylua not installed - skipping (brew install stylua)"; \
+	fi
+
+## Train the acceptance ranker from the local feedback log (ISS-018).
+## Requires uv; the plugin itself never needs Python.
+ranker:
+	@cd tools && uv run pair-ranker train --output $${HOME}/.local/share/nvim/pair/ranker.json
+
+## Tests for the Python sidecar.
+sidecar-test:
+	@if command -v uv >/dev/null 2>&1; then \
+		cd tools && uv run python -c "import sys; sys.path.insert(0,'src'); from pair_tools.ranker import train; print('sidecar imports ok')"; \
+	else \
+		echo "uv not installed - skipping sidecar tests"; \
 	fi
 
 ## Everything CI runs.

@@ -78,6 +78,10 @@ function M.setup(opts)
   -- is not a stall. No-op unless the provider is enabled.
   require("pair.providers.local_llm").prewarm()
 
+  if config.get().ranker.enabled then
+    require("pair.core.ranker").load()
+  end
+
   M._setup_done = true
   return M
 end

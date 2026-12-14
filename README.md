@@ -9,7 +9,7 @@ in a dedicated floating panel plus `vim.diagnostic` entries.
 > anywhere unless you enable it — see [Privacy](#privacy).
 
 ```
-make test     # 162 assertions, inside a real Neovim
+make test     # 187 assertions, inside a real Neovim
 make smoke    # loads as a user would; fails on ANY error output
 make eval     # suggestion quality vs a labelled corpus; fails on regression
 make check    # lint + format + test + smoke + eval
@@ -75,6 +75,8 @@ jumps to the line instead - the panel footer says which.
 | `:PairPause` / `:PairResume` | Pause / resume suggestions for the session |
 | `:PairChat [question]` | Open the chat buffer, optionally with a question |
 | `:PairAsk {question}` | Ask about the selected lines (visual mode) |
+| `:PairFeedback` | Show the feedback log path and size |
+| `:PairFeedbackClear` | Delete the feedback log |
 | `:PairSkill {name}` | Run a skill (`code-review`, `code-gen`, `linter`) |
 | `:PairStop` | Remove all hooks and tear the agent down |
 | `:PairDebug` | Dump plugin state for bug reports |
@@ -235,6 +237,37 @@ will not propose architectures or remember decisions across sessions. It is
 useful for "why is this flagged?", "what does this regex do?", "is there a
 simpler way to write this?".
 
+## Learning from your feedback (optional)
+
+Off by default. When enabled, each suggestion's outcome (accepted / rejected /
+ignored) is appended to a local JSONL log:
+
+```lua
+require("pair").setup({ feedback = { enabled = true } })
+```
+
+**Only features are recorded, never source text.** Line content and file paths
+are hashed; a test asserts a known secret string in a buffer never appears in
+the log. `:PairFeedback` shows the path and record count, `:PairFeedbackClear`
+deletes it. Nothing is transmitted — it is a local file.
+
+With ~200 records you can train an acceptance ranker:
+
+```bash
+cd tools && uv run pair-ranker train       # writes ranker.json
+uv run pair-ranker inspect ranker.json     # readable weights
+```
+
+The plugin then replaces each rule's hand-written `confidence` (a constant
+someone typed) with a learned probability that *you* accept it, so
+`minimum_confidence` becomes meaningful.
+
+This is a ~30-coefficient logistic regression, not a neural network: it trains
+on a few hundred examples without overfitting, its weights are inspectable, and
+the plugin scores it in **pure Lua with no Python at runtime**. Training
+**refuses to ship a model that loses to a per-rule accept-rate baseline** —
+adding a model that is worse than counting is worse than adding nothing.
+
 ## LSP integration
 
 ```lua
@@ -277,12 +310,18 @@ lua/pair/
   providers/
     init.lua                  provider registry
     rules.lua                 the rule engine as a provider
+    local_llm.lua             fill-in-middle completions
+    chat.lua                  streaming conversation
+  chat/init.lua               chat buffer
   core/
     agent.lua                 autocmds, debouncers, apply/dismiss
     context_builder.lua       buffer/file/project context capture
     rules.lua                 the analysis rules (pure functions)
     recommendation_generator.lua  filter -> rank -> dedupe -> truncate -> format
     state_manager.lua         session + per-buffer state, statistics
+    prompt.lua                FIM prompt construction under a token budget
+    feedback.lua              local, hashed outcome log
+    ranker.lua                scores ranker.json in pure Lua
   ui/rendering_engine.lua     scratch-buffer float panel
   integrations/lsp.lua        LspAttach hooks, diagnostic merging
   skills/                     code_review, code_gen, linter

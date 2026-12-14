@@ -37,6 +37,43 @@ jobs:
       - name: Suggestion quality (fails on regression vs committed baseline)
         run: make eval
 
+  sidecar:
+    name: python sidecar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync
+        working-directory: tools
+        run: uv sync
+
+      - name: Ranker round-trip
+        working-directory: tools
+        run: |
+          uv run python - <<'PY'
+          import json, random, sys
+          from pathlib import Path
+          sys.path.insert(0, "src")
+          from pair_tools.ranker import train as trainer
+          random.seed(3)
+          rows = []
+          for i in range(300):
+              rule = random.choice(["R001", "R002", "R004"])
+              p = {"R004": 0.8, "R001": 0.5, "R002": 0.15}[rule]
+              rows.append({"outcome": "accepted" if random.random() < p else "rejected",
+                           "rule": rule, "provider": "rules", "category": "best_practices",
+                           "severity": "warning", "lang": "javascript", "confidence": 0.7,
+                           "line_len": 40, "indent": 2, "has_fix": True,
+                           "lnum_bucket": 1, "buffer_lines_bucket": 2, "position_in_list": 1})
+          Path("/tmp/fb.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+          model = trainer.train(trainer.load(Path("/tmp/fb.jsonl")))
+          assert 0.0 <= trainer.score(model, rows[0]) <= 1.0
+          print("ranker trains and scores:", model["metrics"])
+          PY
+
   lint:
     name: lint
     runs-on: ubuntu-latest

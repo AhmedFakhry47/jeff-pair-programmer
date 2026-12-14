@@ -94,6 +94,20 @@ return {
     timeout_ms = 60000, -- a long answer legitimately takes many seconds
   },
 
+  -- Feedback log (ISS-017). Opt-in, local file only, hashed features - never
+  -- source text. Feeds the acceptance ranker (ISS-018).
+  feedback = {
+    enabled = false,
+    path = nil, -- defaults to stdpath("data")/pair/feedback.jsonl
+    max_bytes = 2 * 1024 * 1024,
+  },
+
+  -- Acceptance ranker (ISS-018). Absent model -> hand-written confidences.
+  ranker = {
+    enabled = true,
+    path = nil, -- defaults to stdpath("data")/pair/ranker.json
+  },
+
   -- UI -----------------------------------------------------------------
   ui = {
     position = "right", -- "left" | "right"

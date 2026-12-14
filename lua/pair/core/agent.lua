@@ -7,6 +7,8 @@ local generator = require("pair.core.recommendation_generator")
 local state = require("pair.core.state_manager")
 local ui = require("pair.ui.rendering_engine")
 local Debouncer = require("pair.debounce")
+local feedback = require("pair.core.feedback")
+local ranker = require("pair.core.ranker")
 
 local M = {}
 
@@ -90,6 +92,23 @@ end
 M._requests = {}
 
 ---Deliver a completed analysis to state, diagnostics and the panel.
+---Context shared by every feedback record for a buffer.
+---@param bufnr integer
+---@return table
+local function feedback_extra(bufnr)
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return {}
+  end
+  return {
+    lang = vim.api.nvim_get_option_value("filetype", { buf = bufnr }),
+    buffer_lines = vim.api.nvim_buf_line_count(bufnr),
+    path = vim.api.nvim_buf_get_name(bufnr),
+    shown_ms = M._shown_at[bufnr] and (vim.uv or vim.loop).hrtime() / 1e6 - M._shown_at[bufnr] or nil,
+  }
+end
+
+M._shown_at = {}
+
 ---@param bufnr integer
 ---@param suggestions table[]
 local function apply_result(bufnr, suggestions)
@@ -99,6 +118,7 @@ local function apply_result(bufnr, suggestions)
   state.set_suggestions(bufnr, suggestions)
   publish_diagnostics(bufnr, suggestions)
   ui.show_recommendations(suggestions, bufnr)
+  M._shown_at[bufnr] = (vim.uv or vim.loop).hrtime() / 1e6
 end
 
 ---Analyse a buffer now (bypasses the debouncer).
@@ -157,6 +177,10 @@ function M.analyze(bufnr, callback)
         if vim.api.nvim_buf_get_changedtick(bufnr) ~= request.changedtick then
           return
         end
+
+        -- Replace hand-written confidences with the learned probability
+        -- before anything is filtered or displayed (ISS-018).
+        ranker.apply(suggestions, feedback_extra(bufnr))
 
         local filtered =
           require("pair.integrations.lsp").suppress_overlapping(bufnr, suggestions)
@@ -227,6 +251,13 @@ end
 ---Detach and clean up everything owned for a buffer.
 ---@param bufnr integer
 function M.detach(bufnr)
+  -- Suggestions shown but never acted on are the majority class, and the most
+  -- informative negatives for a ranker.
+  for _, suggestion in ipairs(state.get_suggestions(bufnr) or {}) do
+    feedback.record(suggestion, "ignored", feedback_extra(bufnr))
+  end
+  M._shown_at[bufnr] = nil
+
   if M._debouncers[bufnr] then
     M._debouncers[bufnr]:dispose()
     M._debouncers[bufnr] = nil
@@ -325,6 +356,7 @@ function M.accept()
     end
 
     state.accept_suggestion(bufnr, suggestion)
+    feedback.record(suggestion, "accepted", feedback_extra(bufnr))
     ui.remove(index)
     -- The buffer changed, so every other suggestion's line numbers are now
     -- suspect. Re-analyse rather than show stale rows.
@@ -333,6 +365,7 @@ function M.accept()
   end
 
   state.accept_suggestion(bufnr, suggestion)
+  feedback.record(suggestion, "accepted", feedback_extra(bufnr))
   ui.goto_suggestion(suggestion)
   ui.remove(index)
 end
@@ -343,6 +376,7 @@ function M.reject()
     return
   end
   state.reject_suggestion(ui.state.source_bufnr, suggestion)
+  feedback.record(suggestion, "rejected", feedback_extra(ui.state.source_bufnr or 0))
   ui.remove(ui.state.cursor)
 end
 
