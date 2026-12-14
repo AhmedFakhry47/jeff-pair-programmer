@@ -118,6 +118,43 @@ local function node_name(node, bufnr)
   return string.format("<anonymous@%d>", srow + 1)
 end
 
+---Is this function demonstrably private to the file?
+---
+---`nil` means "cannot tell", which R015 treats as "do not report". Guessing
+---here is what made R015 flag exported JavaScript functions as dead code.
+---@param node userdata
+---@param lang string
+---@param name string
+---@return boolean|nil
+local function is_private(node, lang, name)
+  if lang == "python" then
+    -- Convention: a leading underscore marks a module-private function.
+    return name:match("^_") ~= nil
+  end
+
+  if lang == "lua" then
+    -- `local function f()` keeps the first child token `local`.
+    local first = node:child(0)
+    return first ~= nil and first:type() == "local"
+  end
+
+  if lang:match("^javascript") or lang:match("^typescript") then
+    -- Exported in any form means it is API, not dead code.
+    local parent = node:parent()
+    while parent do
+      if parent:type():match("export") then
+        return false
+      end
+      parent = parent:parent()
+    end
+    -- Not exported here, but module.exports assignments are invisible to this
+    -- check, so stay silent rather than risk a false positive.
+    return nil
+  end
+
+  return nil
+end
+
 ---@param node userdata
 ---@return integer
 local function count_params(node)
@@ -203,8 +240,10 @@ local function treesitter_functions(bufnr, lang)
   local function visit(node)
     if types[node:type()] then
       local srow, _, erow, _ = node:range()
+      local fname = node_name(node, bufnr)
       local fn = {
-        name = node_name(node, bufnr),
+        name = fname,
+        private = is_private(node, lang, fname),
         start_lnum = srow + 1,
         end_lnum = erow + 1,
         line_count = erow - srow + 1,
@@ -395,8 +434,17 @@ local function heuristic_functions(lines, lang)
     end
 
     if indent then
+      local fname = (name ~= "" and name) or string.format("<anonymous@%d>", i)
+      local private
+      if lang == "python" then
+        private = fname:match("^_") ~= nil
+      elseif lang == "lua" then
+        private = line:match("^%s*local%s+function") ~= nil
+      end
+
       local fn = {
-        name = (name ~= "" and name) or string.format("<anonymous@%d>", i),
+        name = fname,
+        private = private,
         start_lnum = i,
         params = select(2, (line:match("%((.-)%)") or ""):gsub("[^,]+", "")) + ((line:match("%(%s*%)") and -0) or 0),
         max_depth = 0,

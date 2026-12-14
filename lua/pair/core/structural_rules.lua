@@ -253,15 +253,14 @@ function M.unused_local_function(context)
 
   local out = {}
   for _, fn in ipairs(graph.functions) do
-    -- Only flag things that look private to this file. A dotted or colon name
-    -- (M.process, exports.handler, Class:method) is almost always public API,
-    -- and cross-file callers are invisible from here - flagging those produced
-    -- exactly the kind of noise that makes people disable a linter.
-    local public_api = fn.name:match("[%.:]")
+    -- Report only when the graph can show the function is file-private.
+    -- `private == nil` means "cannot tell" - for example a JavaScript function
+    -- that may be re-exported via module.exports - and silence is the right
+    -- answer there. Guessing produced false positives on exported functions.
     local anonymous = fn.name:match("^<anonymous")
-    local private_by_convention = graph.language ~= "python" or fn.name:match("^_")
+    local public_api = fn.name:match("[%.:]")
 
-    if not anonymous and not public_api and private_by_convention and #fn.called_by == 0 then
+    if fn.private == true and not anonymous and not public_api and #fn.called_by == 0 then
       table.insert(
         out,
         finding("R015", fn, {

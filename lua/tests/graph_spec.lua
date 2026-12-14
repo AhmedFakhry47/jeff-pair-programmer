@@ -268,6 +268,43 @@ describe("structural rules", function()
     expect.falsy(names["helper"], "helper is called by M.run")
   end)
 
+  it("R015 only fires when privacy is provable (regression)", function()
+    -- Installing the JavaScript parser switched the graph to the accurate
+    -- backend, which enabled R015 on JS - where it flagged `export function`
+    -- as dead code. Privacy must be determined, not inferred from the name.
+    local exported_js = {
+      "export function formatBytes(bytes) {",
+      "  return String(bytes);",
+      "}",
+    }
+    local plain_js = {
+      "function helper(a) {",
+      "  return a;",
+      "}",
+    }
+
+    expect.equal(#by_rule(run_rules(exported_js, "javascript"), "R015"), 0, "exported JS is API")
+    expect.equal(#by_rule(run_rules(plain_js, "javascript"), "R015"), 0, "module.exports is invisible, so stay silent")
+
+    -- Lua `local function` is provably private, so it is still reported.
+    local lua_private = {
+      "local function orphan(x)",
+      "  return x",
+      "end",
+      "",
+      "return {}",
+    }
+    expect.equal(#by_rule(run_rules(lua_private, "lua"), "R015"), 1, "local function with no callers")
+
+    -- A Lua global function is not provably private.
+    local lua_global = {
+      "function orphan(x)",
+      "  return x",
+      "end",
+    }
+    expect.equal(#by_rule(run_rules(lua_global, "lua"), "R015"), 0, "a global is not file-private")
+  end)
+
   it("R010 and R012 respect their thresholds", function()
     local long = {}
     for i = 1, 80 do

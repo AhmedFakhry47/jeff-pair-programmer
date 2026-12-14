@@ -124,11 +124,18 @@ function M.prewarm()
 end
 
 ---Deadline for the next request: generous while the model may still be
----loading, tight once it has proven it is resident.
+---loading, tight once it is resident - and scaled to the generation mode,
+---since latency tracks tokens generated.
 ---@return integer
 function M.current_timeout()
   local cfg = config.get().local_llm
-  return M._ready and cfg.timeout_ms or cfg.cold_timeout_ms
+  if not M._ready then
+    return cfg.cold_timeout_ms
+  end
+  if cfg.multiline then
+    return cfg.multiline_timeout_ms or cfg.timeout_ms
+  end
+  return cfg.timeout_ms
 end
 
 ---The generator must not kill this provider before its own deadline, plus a
@@ -309,14 +316,27 @@ function M.generate(context, callback)
         callback("cancelled", nil)
         return
       end
-      -- A missing daemon is the normal case for most users; report once.
+      -- Distinguish "took too long" from "nothing is listening": they have
+      -- completely different fixes, and conflating them sends people to
+      -- inspect a daemon that is running perfectly well.
       if not M._unavailable_reported then
         M._unavailable_reported = true
-        vim.schedule(function()
-          vim.notify(
-            "pair.nvim: local model unavailable (" .. req_err .. "). See :checkhealth pair",
-            vim.log.levels.WARN
+        local message
+        if req_err:match("28") or req_err:match("timed out") then
+          message = string.format(
+            "pair.nvim: the model did not answer within %dms.%s",
+            M.current_timeout(),
+            cfg.multiline and " Multi-line generation takes 1.8-2.3s; raise local_llm.multiline_timeout_ms."
+              or " Raise local_llm.timeout_ms."
           )
+        elseif req_err:match("7") or req_err:match("refused") or req_err:match("spawn") then
+          message =
+            string.format("pair.nvim: cannot reach the model daemon at %s. Start it with `ollama serve`.", cfg.endpoint)
+        else
+          message = "pair.nvim: local model error: " .. req_err
+        end
+        vim.schedule(function()
+          vim.notify(message .. " See :checkhealth pair", vim.log.levels.WARN)
         end)
       end
       callback(req_err, nil)

@@ -218,6 +218,26 @@ describe("multi-line completions", function()
   end)
 end)
 
+describe("timeouts scale with the generation mode", function()
+  it("uses the multiline deadline when multiline is on", function()
+    config.setup({ local_llm = { enabled = true, timeout_ms = 1500, multiline_timeout_ms = 6000, multiline = true } })
+    llm._ready = true
+    expect.equal(llm.current_timeout(), 6000, "a 1.5s deadline guarantees a timeout on a 2s generation")
+
+    config.setup({ local_llm = { enabled = true, timeout_ms = 1500, multiline = false } })
+    expect.equal(llm.current_timeout(), 1500, "single line keeps the tight deadline")
+
+    config.reset()
+  end)
+
+  it("still prefers the cold deadline before the model has answered", function()
+    config.setup({ local_llm = { enabled = true, multiline = true, cold_timeout_ms = 20000 } })
+    llm._ready = false
+    expect.equal(llm.current_timeout(), 20000)
+    config.reset()
+  end)
+end)
+
 describe("graph summary in the prompt", function()
   it("lists the file's functions so the model can call them", function()
     config.setup({

@@ -94,6 +94,10 @@ return {
     -- line vs ~1.6s for 64 tokens).
     multiline = false,
     multiline_max_tokens = 96,
+    -- Multi-line generation measured at 1.8-2.3s for 96 tokens on an M4, so it
+    -- needs its own deadline; reusing the single-line one guarantees a timeout
+    -- on every request.
+    multiline_timeout_ms = 6000,
     -- Include a one-line summary of the file's functions in the prompt, so the
     -- model can call them by name instead of inventing helpers.
     include_graph = true,
