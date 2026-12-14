@@ -157,7 +157,7 @@ require("pair").setup({
     model = "qwen2.5-coder:3b",
     timeout_ms = 1000,
     keep_alive = "10m",           -- keep the model resident (cold load is ~16s)
-    max_tokens = 64,
+    max_tokens = 24,              -- one line; ~20ms per extra token
     max_prompt_tokens = 1024,
     allow_remote = false,         -- refuse to send code off this machine
   },
@@ -194,14 +194,17 @@ other suggestion; applying inserts the first line.
 | | |
 |---|---|
 | Cold model load | ~16s — the plugin pre-warms on `setup()` to avoid this |
-| Warm, end to end through the plugin | **~400-550ms** |
-| Bare request, excluding process spawn | ~190ms |
+| Warm, end to end through the plugin | **~105ms** |
+| Context capture + prompt build | <2ms |
+| Fixed request overhead | ~100ms |
 
-The ~400ms floor is dominated by spawning `curl` per request, not by
-generation: latency is flat from 16 to 64 output tokens. That is above the
-300ms debounce window, so a completion lands shortly after you stop typing
-rather than instantly. Reusing a persistent connection is the obvious next
-improvement.
+Latency tracks **tokens generated** at roughly 50 tok/s, not request overhead.
+Because only the first line of a completion is ever applied, `\n` is in the
+default `stop` list and `max_tokens` is 24: the model returns one line in
+~130ms instead of spending ~1.6s generating 64 tokens that get discarded.
+
+Raising `max_tokens` or removing the newline stop costs roughly 20ms per extra
+token, so leave them alone unless you want multi-line output.
 
 Nothing about this is required: with `providers = { "rules" }` the plugin
 performs no network I/O at all.

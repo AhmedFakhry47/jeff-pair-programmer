@@ -68,10 +68,15 @@ return {
     -- Warm latency on an M4 is ~190ms; 1s leaves headroom without stalling.
     timeout_ms = 1000,
     keep_alive = "10m", -- keep the model resident; cold load is ~16s
-    max_tokens = 64,
+    -- Only the first line is ever applied, so ask for one line. Measured on
+    -- an M4 with qwen2.5-coder:3b: stopping at the newline costs ~130ms and
+    -- returns exactly the applied line; generating 64 tokens costs ~1.6s and
+    -- the extra tokens are discarded. Latency tracks tokens generated
+    -- (~50 tok/s), not request overhead.
+    max_tokens = 24,
     max_prompt_tokens = 1024,
     temperature = 0.1,
-    stop = { "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|endoftext|>" },
+    stop = { "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|endoftext|>", "\n" },
     -- Not a calibrated probability - a placeholder until ISS-018 learns one.
     assumed_confidence = 0.6,
     -- Sending buffer content off-machine is refused unless this is set.
