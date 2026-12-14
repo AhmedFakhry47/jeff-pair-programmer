@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "description": "Jeff's pair programming workspace",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=18",
+    "npm": ">=9"
+  },
   "scripts": {
     "dev": "nodemon src/index.js",
     "test": "jest --coverage",

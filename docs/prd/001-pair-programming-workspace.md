@@ -247,6 +247,21 @@ Create a unified development environment that enhances pair programming producti
 
 ## Related Documents
 
-- Technical Architecture: `./../architecture/architecture.md`
-- API Specification: `./../api/api-spec.md`
-- Implementation Plan: `./implementation-plan.md`
+> The three documents previously listed here (`architecture/architecture.md`,
+> `api/api-spec.md`, `implementation-plan.md`) were never written. Links removed
+> per [ISS-010](../issues/010-repo-hygiene-and-ci.md) (defect D-42).
+
+- [PRD 002: Repository Remediation](./002-repository-remediation.md) — records which
+  parts of this PRD were actually built, and which were documentation only
+- [Architecture](../architecture/README.md)
+- [API](../api/README.md)
+- [Issue index](../issues/README.md)
+
+## Status note (2025-01-01)
+
+This PRD describes a JavaScript "collaborative development environment". What was
+actually delivered is a documentation/template workflow plus a Neovim plugin
+(`neovim-pair-agent`). The `src/` scaffolding described in §6 was never
+implemented and does not run — see
+[ISS-011](../issues/011-decide-fate-of-src-workspace.md), which asks whether it
+should be built or deleted.
