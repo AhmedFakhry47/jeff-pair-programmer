@@ -1,0 +1,59 @@
+-- User commands. Loaded automatically by any plugin manager / runtimepath.
+-- Guarded so sourcing twice is harmless, and intentionally free of any
+-- `require("pair")` at load time (commands stay lazy).
+
+if vim.g.loaded_pair_agent then
+  return
+end
+vim.g.loaded_pair_agent = true
+
+local function command(name, fn, opts)
+  vim.api.nvim_create_user_command(name, fn, opts or {})
+end
+
+command("PairAnalyze", function()
+  local suggestions = require("pair").analyze()
+  vim.notify(string.format("pair.nvim: %d suggestion(s)", #suggestions), vim.log.levels.INFO)
+end, { desc = "Analyse the current buffer now" })
+
+command("PairToggle", function()
+  require("pair").toggle()
+end, { desc = "Toggle the suggestion panel" })
+
+command("PairPause", function()
+  require("pair.core.agent").ignore_all()
+end, { desc = "Pause suggestions for this session" })
+
+command("PairResume", function()
+  require("pair").resume()
+end, { desc = "Resume suggestions" })
+
+command("PairExplain", function()
+  require("pair.core.agent").explain()
+end, { desc = "Explain the selected suggestion" })
+
+command("PairStop", function()
+  require("pair").stop()
+  vim.notify("pair.nvim: stopped", vim.log.levels.INFO)
+end, { desc = "Stop the agent and remove all hooks" })
+
+command("PairDebug", function()
+  local info = require("pair").debug_info()
+  vim.notify(vim.inspect(info), vim.log.levels.INFO)
+end, { desc = "Print pair.nvim diagnostics" })
+
+command("PairSkill", function(opts)
+  local name = opts.fargs[1]
+  if not name then
+    vim.notify("usage: :PairSkill {" .. table.concat(require("pair.skills").list(), "|") .. "}", vim.log.levels.WARN)
+    return
+  end
+  local result = require("pair.skills").execute(name, { bufnr = vim.api.nvim_get_current_buf() })
+  vim.notify(vim.inspect(result), result.ok and vim.log.levels.INFO or vim.log.levels.ERROR)
+end, {
+  nargs = "*",
+  desc = "Run a pair skill",
+  complete = function()
+    return require("pair.skills").list()
+  end,
+})

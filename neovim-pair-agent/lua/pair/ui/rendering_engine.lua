@@ -1,0 +1,295 @@
+-- UI Rendering Engine.
+--
+-- Renders suggestions into a dedicated scratch float. Previously this module
+-- opened a window over buffer `0` (the user's own buffer), passed float
+-- dimensions to APIs requiring integers, and called `nvim_buf_set_lines` with
+-- a *window* handle. All three are fixed; the panel now owns its own
+-- throwaway buffer and is created lazily on first render.
+
+local config = require("pair.config")
+
+local M = {}
+
+M.state = {
+  buf = nil,
+  win = nil,
+  source_bufnr = nil,
+  suggestions = {},
+  cursor = 1,
+}
+
+local NS = vim.api.nvim_create_namespace("pair_panel")
+
+local SEVERITY_HL = {
+  error = "DiagnosticError",
+  warning = "DiagnosticWarn",
+  info = "DiagnosticInfo",
+  hint = "DiagnosticHint",
+}
+
+local SEVERITY_ICON = {
+  error = "E",
+  warning = "W",
+  info = "I",
+  hint = "H",
+}
+
+---@param options table|nil
+function M.setup(options)
+  -- Deliberately does not open any window: panels are created on demand.
+  M.state.suggestions = {}
+  M.state.cursor = 1
+  M.options = options or config.get().ui
+end
+
+---@return boolean
+function M.is_open()
+  return M.state.win ~= nil and vim.api.nvim_win_is_valid(M.state.win)
+end
+
+local function ensure_buffer()
+  if M.state.buf and vim.api.nvim_buf_is_valid(M.state.buf) then
+    return M.state.buf
+  end
+
+  -- listed = false, scratch = true: never appears in :ls, never prompts to save.
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_option_value("bufhidden", "hide", { buf = buf })
+  vim.api.nvim_set_option_value("filetype", "pair-panel", { buf = buf })
+  vim.api.nvim_buf_set_name(buf, "pair://suggestions")
+  M.state.buf = buf
+  M.apply_panel_keymaps(buf)
+  return buf
+end
+
+---Resolve geometry as integers. `nvim_open_win` rejects floats.
+---@return table
+local function geometry()
+  local ui = config.get().ui
+  local total_cols = vim.o.columns
+  local width = ui.width <= 1 and math.floor(total_cols * ui.width) or math.floor(ui.width)
+  width = math.max(20, math.min(width, total_cols - 2))
+
+  local height = math.max(3, math.min(math.floor(ui.height), vim.o.lines - 4))
+  local col = ui.position == "left" and 0 or (total_cols - width)
+
+  return {
+    relative = "editor",
+    row = 1,
+    col = math.max(0, col),
+    width = width,
+    height = height,
+    style = "minimal",
+    border = ui.border,
+    title = " pair ",
+    title_pos = "center",
+    zindex = 50,
+  }
+end
+
+---Open the panel without stealing focus.
+function M.open()
+  local buf = ensure_buffer()
+
+  if M.is_open() then
+    vim.api.nvim_win_set_config(M.state.win, geometry())
+    return M.state.win
+  end
+
+  -- enter = false: the user keeps the cursor in their code.
+  local win = vim.api.nvim_open_win(buf, false, geometry())
+  vim.api.nvim_set_option_value("wrap", false, { win = win })
+  vim.api.nvim_set_option_value("cursorline", true, { win = win })
+  vim.api.nvim_set_option_value("winblend", config.get().ui.winblend or 0, { win = win })
+  M.state.win = win
+  return win
+end
+
+function M.close()
+  if M.is_open() then
+    pcall(vim.api.nvim_win_close, M.state.win, true)
+  end
+  M.state.win = nil
+end
+
+function M.toggle()
+  if M.is_open() then
+    M.close()
+  else
+    M.open()
+    M.render()
+  end
+end
+
+---Build the panel lines plus highlight instructions.
+---@param suggestions table[]
+---@return string[] lines
+---@return table[] highlights {line=0-indexed, hl=string}
+local function build_lines(suggestions)
+  local lines, highlights = {}, {}
+
+  if #suggestions == 0 then
+    return { "", "  No suggestions. Keep going.", "" }, {}
+  end
+
+  for i, s in ipairs(suggestions) do
+    local marker = (i == M.state.cursor) and ">" or " "
+    local icon = SEVERITY_ICON[s.severity] or "I"
+    table.insert(
+      lines,
+      string.format("%s [%s] %s  (%s, %d%%)", marker, icon, s.title, s.rule, math.floor((s.confidence or 0) * 100))
+    )
+    table.insert(highlights, { line = #lines - 1, hl = SEVERITY_HL[s.severity] or "DiagnosticInfo" })
+
+    table.insert(lines, string.format("      line %d: %s", s.lnum, s.text))
+    table.insert(highlights, { line = #lines - 1, hl = "Comment" })
+
+    if s.reason ~= "" then
+      table.insert(lines, string.format("      -> %s", s.reason))
+      table.insert(highlights, { line = #lines - 1, hl = "Comment" })
+    end
+
+    table.insert(lines, "")
+  end
+
+  local km = config.get().keymaps.panel
+  table.insert(lines, string.format("  %s accept  %s reject  %s/%s move  %s close", km.accept, km.reject, km.next, km.prev, km.close))
+  table.insert(highlights, { line = #lines - 1, hl = "NonText" })
+
+  return lines, highlights
+end
+
+---Redraw the panel contents from `M.state.suggestions`.
+function M.render()
+  local buf = ensure_buffer()
+  local lines, highlights = build_lines(M.state.suggestions)
+
+  vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+
+  vim.api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+  for _, h in ipairs(highlights) do
+    -- nvim_buf_set_extmark is the non-deprecated path for highlighting.
+    pcall(vim.api.nvim_buf_set_extmark, buf, NS, h.line, 0, {
+      end_row = h.line,
+      end_col = #(lines[h.line + 1] or ""),
+      hl_group = h.hl,
+    })
+  end
+end
+
+---Show a suggestion list for a source buffer.
+---@param suggestions table[]
+---@param source_bufnr integer|nil
+function M.show_recommendations(suggestions, source_bufnr)
+  M.state.suggestions = suggestions or {}
+  M.state.source_bufnr = source_bufnr
+  M.state.cursor = math.min(M.state.cursor, math.max(1, #M.state.suggestions))
+
+  if #M.state.suggestions == 0 then
+    if M.is_open() then
+      M.render()
+    end
+    return
+  end
+
+  if config.get().ui.auto_open or M.is_open() then
+    M.open()
+    M.render()
+  end
+end
+
+-- Alias kept for the documented API.
+M.show_recommendation = M.show_recommendations
+
+---@return table|nil
+function M.current_suggestion()
+  return M.state.suggestions[M.state.cursor]
+end
+
+---@param delta integer
+function M.move(delta)
+  local count = #M.state.suggestions
+  if count == 0 then
+    return
+  end
+  M.state.cursor = math.max(1, math.min(count, M.state.cursor + delta))
+  M.render()
+end
+
+---Jump the *source* window to the line a suggestion refers to.
+---@param suggestion table|nil
+function M.goto_suggestion(suggestion)
+  suggestion = suggestion or M.current_suggestion()
+  if not suggestion or not M.state.source_bufnr then
+    return
+  end
+
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_get_buf(win) == M.state.source_bufnr then
+      local line_count = vim.api.nvim_buf_line_count(M.state.source_bufnr)
+      vim.api.nvim_win_set_cursor(win, { math.min(suggestion.lnum, line_count), 0 })
+      vim.api.nvim_set_current_win(win)
+      return
+    end
+  end
+end
+
+---Remove a suggestion from the panel (after accept/reject).
+---@param index integer
+function M.remove(index)
+  table.remove(M.state.suggestions, index)
+  if M.state.cursor > #M.state.suggestions then
+    M.state.cursor = math.max(1, #M.state.suggestions)
+  end
+  M.render()
+end
+
+---Buffer-local keymaps. Nothing is mapped globally, so `j`/`k` keep working
+---everywhere except inside this scratch panel.
+---@param buf integer
+function M.apply_panel_keymaps(buf)
+  local km = config.get().keymaps.panel
+  local agent = function()
+    return require("pair.core.agent")
+  end
+
+  local function map(lhs, fn, desc)
+    if lhs and lhs ~= false then
+      vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
+    end
+  end
+
+  map(km.next, function()
+    M.move(1)
+  end, "pair: next suggestion")
+  map(km.prev, function()
+    M.move(-1)
+  end, "pair: previous suggestion")
+  map(km.accept, function()
+    agent().accept()
+  end, "pair: accept suggestion")
+  map(km.reject, function()
+    agent().reject()
+  end, "pair: reject suggestion")
+  map(km.close, function()
+    M.close()
+  end, "pair: close panel")
+  map("<Esc>", function()
+    M.close()
+  end, "pair: close panel")
+end
+
+---Tear everything down (plugin unload / VimLeavePre).
+function M.dispose()
+  M.close()
+  if M.state.buf and vim.api.nvim_buf_is_valid(M.state.buf) then
+    pcall(vim.api.nvim_buf_delete, M.state.buf, { force = true })
+  end
+  M.state.buf = nil
+  M.state.suggestions = {}
+  M.state.cursor = 1
+end
+
+return M

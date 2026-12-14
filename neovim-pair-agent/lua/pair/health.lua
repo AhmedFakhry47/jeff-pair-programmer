@@ -1,0 +1,132 @@
+-- `:checkhealth pair`
+
+local M = {}
+
+-- 0.10 renamed `vim.health.report_*` to `vim.health.*`.
+local health = vim.health or {}
+local ok_fn = health.ok or health.report_ok
+local warn_fn = health.warn or health.report_warn
+local error_fn = health.error or health.report_error
+local info_fn = health.info or health.report_info
+local start_fn = health.start or health.report_start
+
+---`:checkhealth` runs inside its own scratch buffer, so "the current buffer"
+---would always be the health report. Resolve the most relevant real file
+---buffer instead: current if it is a normal buffer, else the alternate, else
+---the first listed one.
+---@return integer|nil
+local function target_buffer()
+  local function is_normal(buf)
+    return buf
+      and buf > 0
+      and vim.api.nvim_buf_is_valid(buf)
+      and vim.api.nvim_get_option_value("buftype", { buf = buf }) == ""
+  end
+
+  local current = vim.api.nvim_get_current_buf()
+  if is_normal(current) then
+    return current
+  end
+
+  local alternate = vim.fn.bufnr("#")
+  if is_normal(alternate) then
+    return alternate
+  end
+
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.fn.buflisted(buf) == 1 and is_normal(buf) then
+      return buf
+    end
+  end
+
+  return nil
+end
+
+function M.check()
+  start_fn("pair.nvim")
+
+  -- Neovim version -----------------------------------------------------
+  if vim.fn.has("nvim-0.9") == 1 then
+    ok_fn("Neovim " .. tostring(vim.version()))
+  else
+    error_fn("Neovim >= 0.9 is required")
+    return
+  end
+
+  -- Setup state --------------------------------------------------------
+  local pair = require("pair")
+  if pair._setup_done then
+    ok_fn("setup() has run")
+  else
+    warn_fn('setup() has not run yet - add require("pair").setup({}) to your config')
+  end
+
+  local agent = require("pair.core.agent")
+  if agent.is_running() then
+    ok_fn("agent is running")
+  else
+    warn_fn("agent is not running (disabled via config, or :PairStop was used)")
+  end
+
+  -- Configuration ------------------------------------------------------
+  start_fn("configuration")
+  local cfg = require("pair.config").get()
+  info_fn(string.format("debounce delay: %dms", cfg.delay_ms))
+  info_fn(string.format("analysis depth: %s (max %d lines)", cfg.analysis.depth, cfg.analysis.max_lines))
+  info_fn(string.format("filetypes: %s", table.concat(cfg.filetypes, ", ")))
+  info_fn(string.format("min confidence: %.2f, max suggestions: %d", cfg.suggestions.minimum_confidence, cfg.suggestions.max_count))
+
+  -- Current buffer -----------------------------------------------------
+  start_fn("current buffer")
+  local bufnr = target_buffer()
+  if not bufnr then
+    info_fn("no file buffer open - open a file to see whether it is supported")
+  else
+    local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":t")
+    local ft = vim.api.nvim_get_option_value("filetype", { buf = bufnr })
+    local label = name ~= "" and name or ("buffer " .. bufnr)
+
+    if ft == "" then
+      info_fn(string.format("%s has no filetype - the agent stays idle", label))
+    elseif agent.is_supported_filetype(bufnr) then
+      ok_fn(string.format("%s: filetype '%s' is supported", label, ft))
+      if agent.is_attached(bufnr) then
+        ok_fn(string.format("agent is attached (%d suggestion(s))", #require("pair.core.state_manager").get_suggestions(bufnr)))
+      else
+        info_fn("agent is not attached yet - it attaches on BufEnter")
+      end
+    else
+      warn_fn(string.format("%s: filetype '%s' is not in `filetypes` - add it to enable suggestions", label, ft))
+    end
+  end
+
+  -- Optional dependencies ----------------------------------------------
+  start_fn("optional dependencies")
+  local available = require("pair.integrations").available()
+  for name, present in pairs(available) do
+    if present then
+      ok_fn(name .. ": found")
+    else
+      info_fn(name .. ": not found (optional - features degrade gracefully)")
+    end
+  end
+
+  -- Skills ---------------------------------------------------------------
+  start_fn("skills")
+  local skills = require("pair.skills").list()
+  if #skills == 0 then
+    warn_fn("no skills registered (run setup() first)")
+  else
+    ok_fn("registered: " .. table.concat(skills, ", "))
+  end
+
+  -- Privacy ---------------------------------------------------------------
+  start_fn("privacy")
+  if require("pair.core.telemetry").is_enabled() then
+    info_fn("telemetry is enabled (events are buffered in memory only; no network transport exists)")
+  else
+    ok_fn("telemetry disabled - nothing leaves this machine")
+  end
+end
+
+return M

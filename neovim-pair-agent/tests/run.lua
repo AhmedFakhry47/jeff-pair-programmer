@@ -1,0 +1,29 @@
+-- Test entry point: nvim --headless -l tests/run.lua
+--
+-- Runs the whole suite inside a real Neovim so specs exercise the genuine
+-- `vim.*` API rather than a mock.
+
+local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
+
+-- Make `lua/` importable and expose plugin/ for the user-command spec.
+package.path = table.concat({
+  root .. "/lua/?.lua",
+  root .. "/lua/?/init.lua",
+  package.path,
+}, ";")
+vim.opt.runtimepath:prepend(root)
+
+local harness = require("tests.harness")
+
+local exit_code = harness.run({
+  "tests.config_spec",
+  "tests.debounce_spec",
+  "tests.rules_spec",
+  "tests.context_spec",
+  "tests.state_spec",
+  "tests.generator_spec",
+  "tests.integration_spec",
+})
+
+vim.cmd("qall!")
+os.exit(exit_code)

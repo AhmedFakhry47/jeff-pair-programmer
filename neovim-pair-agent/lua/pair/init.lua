@@ -1,0 +1,159 @@
+-- Neovim-Pair-Agent
+-- Public entry point.
+--
+-- The previous version required `pair.core`, `pair.integrations`, `pair.ui`
+-- and `pair.config` before any of those modules had an `init.lua`, so
+-- `require("pair")` always errored. Submodules are now lazy-required so that
+-- loading this file is cheap and cannot fail.
+
+local MIN_NVIM = { 0, 9, 0 }
+
+local M = {}
+
+M._setup_done = false
+
+---@return boolean ok
+---@return string|nil err
+local function check_version()
+  if vim.fn.has(string.format("nvim-%d.%d", MIN_NVIM[1], MIN_NVIM[2])) == 1 then
+    return true, nil
+  end
+  return false,
+    string.format(
+      "pair.nvim requires Neovim >= %d.%d.%d",
+      MIN_NVIM[1],
+      MIN_NVIM[2],
+      MIN_NVIM[3]
+    )
+end
+
+-- Lazily exposed submodules: `pair.core`, `pair.ui`, ... resolve on first use.
+local LAZY = {
+  config = "pair.config",
+  core = "pair.core",
+  agent = "pair.core.agent",
+  ui = "pair.ui",
+  integrations = "pair.integrations",
+  skills = "pair.skills",
+  state = "pair.core.state_manager",
+  telemetry = "pair.core.telemetry",
+}
+
+---Configure and start the agent. Idempotent: calling twice re-applies options
+---without duplicating autocmds, keymaps or windows.
+---@param opts table|nil
+---@return table self
+function M.setup(opts)
+  local ok, err = check_version()
+  if not ok then
+    vim.notify(err, vim.log.levels.ERROR)
+    return M
+  end
+
+  local config = require("pair.config")
+  local _, warnings = config.setup(opts)
+  for _, warning in ipairs(warnings) do
+    vim.notify("pair.nvim: " .. warning, vim.log.levels.WARN)
+  end
+
+  local agent = require("pair.core.agent")
+
+  -- Re-running setup must not leave the old augroup/panel behind.
+  if M._setup_done then
+    agent.stop()
+  end
+
+  if not config.get().enabled then
+    M._setup_done = true
+    return M
+  end
+
+  require("pair.core").initialize()
+  require("pair.skills").initialize()
+  agent.start()
+  require("pair.integrations").setup()
+
+  M._setup_done = true
+  return M
+end
+
+---Attach the agent to a buffer (used by LSP `on_attach`).
+---@param bufnr integer|nil
+---@return boolean attached
+function M.attach(bufnr)
+  return require("pair.core.agent").attach(bufnr or vim.api.nvim_get_current_buf())
+end
+
+---@param bufnr integer|nil
+function M.detach(bufnr)
+  require("pair.core.agent").detach(bufnr or vim.api.nvim_get_current_buf())
+end
+
+---`on_attach` helper for lspconfig: `on_attach = require("pair").on_attach`
+---@param client table
+---@param bufnr integer
+function M.on_attach(client, bufnr)
+  require("pair.integrations.lsp").on_attach(client, bufnr)
+end
+
+---Analyse a buffer immediately, bypassing the debounce window.
+---@param bufnr integer|nil
+---@return table[] suggestions
+function M.analyze(bufnr)
+  return require("pair.core.agent").analyze(bufnr)
+end
+
+function M.toggle()
+  require("pair.ui.rendering_engine").toggle()
+end
+
+function M.stop()
+  require("pair.core.agent").stop()
+  require("pair.integrations").teardown()
+  M._setup_done = false
+end
+
+function M.resume()
+  require("pair.core.state_manager").resume()
+  M.analyze()
+end
+
+---Snapshot used by `:PairDebug` and the health check.
+---@return table
+function M.debug_info()
+  local config = require("pair.config")
+  local agent = require("pair.core.agent")
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  return {
+    version = M.version,
+    nvim = tostring(vim.version()),
+    setup_done = M._setup_done,
+    running = agent.is_running(),
+    enabled = config.get().enabled,
+    buffer = {
+      bufnr = bufnr,
+      filetype = vim.api.nvim_get_option_value("filetype", { buf = bufnr }),
+      supported = agent.is_supported_filetype(bufnr),
+      attached = agent.is_attached(bufnr),
+      suggestions = #require("pair.core.state_manager").get_suggestions(bufnr),
+    },
+    statistics = require("pair.core.state_manager").get_statistics(),
+    integrations = require("pair.integrations").available(),
+    skills = require("pair.skills").list(),
+  }
+end
+
+M.version = "1.0.0"
+
+return setmetatable(M, {
+  __index = function(_, key)
+    local module = LAZY[key]
+    if module then
+      local value = require(module)
+      rawset(M, key, value)
+      return value
+    end
+    return nil
+  end,
+})

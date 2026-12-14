@@ -1,0 +1,57 @@
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+
+describe("config", function()
+  it("exposes defaults before setup() is called", function()
+    config.reset()
+    expect.equal(config.get().delay_ms, 300)
+  end)
+
+  it("deep-merges user options without dropping siblings", function()
+    config.setup({ ui = { width = 0.5 } })
+    expect.equal(config.get().ui.width, 0.5)
+    expect.equal(config.get().ui.height, 15, "untouched sibling keeps its default")
+  end)
+
+  it("replaces list options wholesale", function()
+    config.setup({ filetypes = { "lua" } })
+    expect.same(config.get().filetypes, { "lua" })
+  end)
+
+  it("builds a filetype lookup set", function()
+    config.setup({ filetypes = { "lua", "python" } })
+    expect.truthy(config.supports_filetype("lua"))
+    expect.truthy(config.supports_filetype("python"))
+    expect.falsy(config.supports_filetype("javascript"))
+    expect.falsy(config.supports_filetype(""), "empty filetype is unsupported")
+    expect.falsy(config.supports_filetype(nil), "nil filetype is unsupported")
+  end)
+
+  it("warns and corrects invalid values instead of throwing", function()
+    local _, warnings = config.setup({ delay_ms = -5, ui = { position = "diagonal" } })
+    expect.equal(config.get().delay_ms, 300)
+    expect.equal(config.get().ui.position, "right")
+    expect.truthy(#warnings >= 2, "one warning per corrected value")
+  end)
+
+  it("clamps fractional widths into a usable range", function()
+    config.setup({ ui = { width = 9.5 } })
+    expect.equal(config.get().ui.width, 9.5, "values > 1 are treated as absolute columns")
+    config.setup({ ui = { width = 0.01 } })
+    expect.equal(config.get().ui.width, 0.1, "fractions are clamped to >= 0.1")
+  end)
+
+  it("indexes disabled rules for O(1) lookup", function()
+    config.setup({ suggestions = { disabled_rules = { "R001" } } })
+    expect.truthy(config.get()._disabled_rules["R001"])
+    expect.falsy(config.get()._disabled_rules["R002"])
+  end)
+
+  it("supports the historical set_default() alias", function()
+    config.set_default({ delay_ms = 42 })
+    expect.equal(config.get().delay_ms, 42)
+    config.reset()
+  end)
+end)
