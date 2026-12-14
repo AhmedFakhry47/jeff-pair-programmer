@@ -4,7 +4,8 @@
 
 | Path | What it is | State |
 |------|------------|-------|
-| `neovim-pair-agent/` | Lua Neovim plugin — the only product | ✅ tested, runs |
+| `lua/`, `plugin/` | Neovim plugin sources (at the repo root, as Neovim requires) | ✅ tested, runs |
+| `lua/tests/`, `tests/` | Spec files + the test entry point | ✅ 89 assertions |
 
 The JavaScript workspace that used to sit alongside it was deleted: it had no
 consumer and none of its commands worked (ISS-011, Option A). Recover it from
@@ -30,7 +31,7 @@ No Node, no npm, no package manager of any kind.
 ## Working on the plugin
 
 ```bash
-cd neovim-pair-agent
+cd jeff-pair-programmer
 
 make test     # 88 assertions inside a real Neovim (nvim --headless -l)
 make smoke    # loads as a user would; fails on ANY error output
@@ -85,7 +86,7 @@ mock to keep in sync (decision AD-3).
 2. Register it in `rules.all` with the next `Rxxx` id.
 3. Add cases to `lua/tests/rules_spec.lua`, including a **false-positive guard**
    (e.g. R005 must not flag the identifier `retrieval` as `eval`).
-4. Document it in the rule table in `neovim-pair-agent/README.md`.
+4. Document it in the rule table in `README.md`.
 
 ## Documentation
 
@@ -118,7 +119,7 @@ comments. Anything longer-form belongs in the gitignored `docs/` tree.
 
 ## Pull requests
 
-1. `make check` passes in `neovim-pair-agent/`
+1. `make check` passes at the repository root
 2. New behaviour has a non-vacuous test
 3. Docs updated in the same PR
 4. The relevant ticket's acceptance criteria are ticked, or you explain why not

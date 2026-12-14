@@ -1,4 +1,4 @@
-name: neovim-pair-agent
+name: ci
 
 # The plugin is now the entire repository, so there is no path filter: every
 # push and PR runs the full suite.
@@ -6,10 +6,6 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-
-defaults:
-  run:
-    working-directory: neovim-pair-agent
 
 jobs:
   test:
@@ -61,4 +57,4 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           version: latest
-          args: --check neovim-pair-agent/lua neovim-pair-agent/plugin neovim-pair-agent/tests
+          args: --check lua plugin tests

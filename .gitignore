@@ -32,8 +32,6 @@ Thumbs.db
 # Documentation and agent tooling (kept locally, not version-controlled)
 # Only source code is tracked in this repository.
 docs/
-neovim-pair-agent/docs/
-neovim-pair-agent/skills/
 .pi/
 .claude/
 .cursor/

@@ -1,68 +1,229 @@
-# Jeff's Pair Programmer
+# neovim-pair-agent
 
-A pair-programming side panel for Neovim.
+A pair-programming side panel for Neovim. It watches the buffer you are editing,
+runs a set of analysis rules after you stop typing, and shows ranked suggestions
+in a dedicated floating panel plus `vim.diagnostic` entries.
 
-> **This repository tracks working source code only.** Documentation, PRDs,
-> issue tickets and agent tooling are kept locally and excluded via
-> `.gitignore`. Code that did not work has been deleted rather than left in the
-> tree — see [History](#history).
+> **Status:** working baseline. Analysis is local and rule-based — there is
+> **no AI/LLM backend** and no network code anywhere in this plugin.
 
-## [neovim-pair-agent](./neovim-pair-agent)
-
-Analyses the buffer you are editing and surfaces ranked suggestions in a
-floating panel plus `vim.diagnostic` entries. Analysis is local and rule-based:
-**no AI backend, no network code anywhere.**
-
-```lua
-require("pair").setup({})
 ```
-
-```bash
-cd neovim-pair-agent
 make test     # 89 assertions, inside a real Neovim
 make smoke    # loads as a user would; fails on ANY error output
 make check    # lint + format + test + smoke
 ```
 
-Requires Neovim 0.9+ (tested on 0.12). No mandatory dependencies.
-Full documentation: [`neovim-pair-agent/README.md`](./neovim-pair-agent/README.md).
+## Requirements
 
-## Layout
+- Neovim **0.9+** (tested on 0.12)
+- No mandatory dependencies.
+- Optional, feature-detected: `nvim-treesitter`, `telescope.nvim`, `nvim-lspconfig`.
 
-```
-neovim-pair-agent/
-  lua/pair/            plugin source
-    config/            defaults + merge/validation
-    core/              agent, context capture, rules, generator, state
-    ui/                scratch-buffer float panel
-    integrations/      LspAttach hooks, diagnostic suppression
-    skills/            code_review, code_gen, linter
-    health.lua         :checkhealth pair
-  lua/tests/           7 spec files + harness
-  plugin/pair.lua      user commands
-  tests/run.lua        test entry point
-  Makefile             test / smoke / lint / format / check
-.github/workflows/     CI (Neovim 0.9.5 / 0.10.4 / stable / nightly)
+## Installation
+
+### lazy.nvim
+
+```lua
+{
+  "AhmedFakhry47/jeff-pair-programmer",
+  event = "VeryLazy",
+  opts = {},               -- same as calling require("pair").setup({})
+}
 ```
 
-## History
+### packer.nvim
 
-This repository previously contained a JavaScript workspace (`src/`, `tests/`,
-`jest.config.js`, `.eslintrc.json`, `package.json`) scaffolded as a React
-component library. It had no consumer, shared no code with the plugin, and none
-of its commands worked — `npm test`, `npm run lint` and `npm run build` all
-failed in a clean clone. It has been **deleted**; recover it from git history if
-it is ever wanted.
+```lua
+use({
+  "AhmedFakhry47/jeff-pair-programmer",
+  config = function()
+    require("pair").setup({})
+  end,
+})
+```
 
-The same pass removed plugin code that existed but was never wired to anything:
-an entire telemetry subsystem with no call sites, three speculative LSP helpers,
-an in-memory preferences API nothing read, and two config options that did
-nothing. One option documented as on-by-default (`lsp.suppress_overlapping`) was
-genuinely useful but inert — it was wired up and tested instead of removed.
+### Local checkout
 
-## Contributing
+```lua
+vim.opt.runtimepath:append("/path/to/jeff-pair-programmer")
+require("pair").setup({})
+```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md).
+Verify the install with `:checkhealth pair`.
+
+## Usage
+
+1. Open a file in a supported filetype (`:checkhealth pair` lists them).
+2. Type. Analysis runs `delay_ms` after you stop (300ms by default).
+3. Suggestions appear in the panel on the right and as diagnostics in the gutter.
+4. `<leader>ap` focuses/toggles the panel; inside the panel use `j`/`k` to move,
+   `<CR>` to accept (jumps to the line), `x` to reject, `q` to close.
+
+### Commands
+
+| Command | Description |
+|---------|-------------|
+| `:PairAnalyze` | Analyse the current buffer immediately |
+| `:PairToggle` | Toggle the suggestion panel |
+| `:PairExplain` | Print full detail for the selected suggestion |
+| `:PairPause` / `:PairResume` | Pause / resume suggestions for the session |
+| `:PairSkill {name}` | Run a skill (`code-review`, `code-gen`, `linter`) |
+| `:PairStop` | Remove all hooks and tear the agent down |
+| `:PairDebug` | Dump plugin state for bug reports |
+
+### Keymaps
+
+Global keymaps are `<leader>`-prefixed only. **Bare motions like `j`, `k`, `[`
+and `]` are never remapped globally** — navigation keys are buffer-local to the
+suggestion panel.
+
+| Scope | Key | Action |
+|-------|-----|--------|
+| global | `<leader>ap` | Toggle panel |
+| global | `<leader>ax` | Explain selected suggestion |
+| global | `<leader>ai` | Pause suggestions |
+| panel | `j` / `k` | Next / previous suggestion |
+| panel | `<CR>` | Accept (jump to the line) |
+| panel | `x` | Reject |
+| panel | `q` / `<Esc>` | Close panel |
+
+## Analysis rules
+
+| ID | Rule | Category | Languages |
+|----|------|----------|-----------|
+| R001 | Debug statement left in source (`console.log`, `print`, `debugger`, ...) | best_practices | js, ts, python, lua, go, ruby |
+| R002 | `TODO`/`FIXME`/`XXX` without an owner | best_practices | all |
+| R003 | Function longer than 60 lines | style | lua, js, ts, python, go, ruby |
+| R004 | Loose equality (`==` / `!=`) | best_practices | js, ts |
+| R005 | Dynamic code execution (`eval`, `new Function`, `os.execute`, ...) | security | all |
+
+Disable individually:
+
+```lua
+require("pair").setup({ suggestions = { disabled_rules = { "R003" } } })
+```
+
+## Configuration
+
+Defaults live in [`lua/pair/config/default.lua`](./lua/pair/config/default.lua).
+Invalid values are corrected with a warning rather than throwing.
+
+```lua
+require("pair").setup({
+  enabled = true,
+  auto_trigger = true,
+  delay_ms = 300,
+
+  filetypes = { "javascript", "typescript", "python", "go", "rust", "lua" },
+
+  analysis = {
+    depth = "file",        -- "buffer" | "file" | "project"
+    max_lines = 2000,      -- larger buffers are skipped
+    enable_treesitter = true,
+  },
+
+  suggestions = {
+    max_count = 5,
+    minimum_confidence = 0.5,
+    disabled_rules = {},
+  },
+
+  ui = {
+    position = "right",    -- "left" | "right"
+    width = 0.4,           -- fraction of columns, or an absolute count (> 1)
+    height = 15,
+    border = "rounded",
+    auto_open = true,
+  },
+
+  lsp = {
+    enabled = true,
+    publish_diagnostics = true,
+    suppress_overlapping = true,   -- hide suggestions on lines the LSP already flagged
+  },
+})
+```
+
+Every option listed is read by the code and covered by a test; options that did
+nothing were removed rather than documented as "reserved for future use". The
+full set is documented inline in
+[`lua/pair/config/default.lua`](./lua/pair/config/default.lua) and validated in
+[`lua/pair/config/init.lua`](./lua/pair/config/init.lua).
+
+## LSP integration
+
+```lua
+require("lspconfig").ts_ls.setup({
+  on_attach = require("pair").on_attach,
+})
+```
+
+Suggestions are published to their own diagnostic namespace, so they never
+overwrite your language server's diagnostics.
+
+## Development
+
+```bash
+make test     # run the Lua suite inside a real Neovim (no external deps)
+make smoke    # load as a user would; fails on ANY error output
+make lint     # luacheck, if installed
+make format   # stylua --check, if installed
+make check    # everything above
+```
+
+Tests run inside `nvim --headless -l`, so they exercise the genuine `vim.*` API
+rather than a mock.
+
+## Architecture
+
+```
+lua/pair/
+  init.lua                    public API (setup/attach/detach/analyze/stop)
+  health.lua                  :checkhealth pair
+  config/
+    default.lua               pure defaults table (no vim.* calls)
+    init.lua                  merge + validate + active config
+  core/
+    agent.lua                 autocmds, per-buffer debouncers, accept/reject
+    context_builder.lua       buffer/file/project context capture
+    rules.lua                 the analysis rules (pure functions)
+    recommendation_generator.lua  filter -> rank -> dedupe -> truncate -> format
+    state_manager.lua         session + per-buffer state, statistics
+  ui/rendering_engine.lua     scratch-buffer float panel
+  integrations/lsp.lua        LspAttach hooks, diagnostic merging
+  skills/                     code_review, code_gen, linter
+plugin/pair.lua               user commands (lazy; no require at load)
+tests/run.lua                 test entry point
+lua/tests/                    7 spec files + harness
+```
+
+The public API is the set of functions in `lua/pair/init.lua`; each is annotated
+with LuaCATS types and covered by `make test`.
+
+## Privacy
+
+**There is no telemetry and no network code in this plugin at all** — not
+disabled-by-default, simply absent. Nothing you type is transmitted, logged to
+disk, or sent anywhere. All analysis happens in-process.
+
+Verify it yourself: `grep -rn "http\|curl\|socket\|request" lua/` returns
+nothing.
+
+## Repository notes
+
+This repository tracks **working source code only**:
+
+- Documentation, PRDs and issue tickets are kept outside version control
+  (see `.gitignore`); `README.md` and `CONTRIBUTING.md` are the tracked docs.
+- Code that did not work has been deleted rather than left in the tree. That
+  included a JavaScript workspace with no consumer whose every command failed,
+  an unwired telemetry subsystem, three speculative LSP helpers, and two config
+  options that did nothing. Recover any of it from git history if needed.
+- Plugin sources live at the repository root (`lua/`, `plugin/`) because Neovim
+  requires those directories on the runtimepath root — a plugin manager cannot
+  load them from a subdirectory.
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for conventions.
 
 ## Branches
 
