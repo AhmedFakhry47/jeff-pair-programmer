@@ -132,12 +132,30 @@ local function build_lines(suggestions)
     return { "", "  No suggestions. Keep going.", "" }, {}
   end
 
+  local any_fix = false
+
   for i, s in ipairs(suggestions) do
     local marker = (i == M.state.cursor) and ">" or " "
     local icon = SEVERITY_ICON[s.severity] or "I"
+    -- A wrench marks suggestions that can actually be applied; the rest are
+    -- navigate-only, and the footer must not promise otherwise (ISS-013).
+    local fixable = s.fix and "*" or " "
+    if s.fix then
+      any_fix = true
+    end
+    local attribution = (s.provider and s.provider ~= "rules") and (" via " .. s.provider) or ""
     table.insert(
       lines,
-      string.format("%s [%s] %s  (%s, %d%%)", marker, icon, s.title, s.rule, math.floor((s.confidence or 0) * 100))
+      string.format(
+        "%s%s[%s] %s  (%s, %d%%%s)",
+        marker,
+        fixable,
+        icon,
+        s.title,
+        s.rule,
+        math.floor((s.confidence or 0) * 100),
+        attribution
+      )
     )
     table.insert(highlights, { line = #lines - 1, hl = SEVERITY_HL[s.severity] or "DiagnosticInfo" })
 
@@ -153,7 +171,11 @@ local function build_lines(suggestions)
   end
 
   local km = config.get().keymaps.panel
-  table.insert(lines, string.format("  %s accept  %s reject  %s/%s move  %s close", km.accept, km.reject, km.next, km.prev, km.close))
+  local action = any_fix and "apply (*)" or "go to"
+  table.insert(
+    lines,
+    string.format("  %s %s  %s dismiss  %s/%s move  %s close", km.accept, action, km.reject, km.next, km.prev, km.close)
+  )
   table.insert(highlights, { line = #lines - 1, hl = "NonText" })
 
   return lines, highlights

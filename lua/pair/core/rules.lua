@@ -62,6 +62,17 @@ function M.debug_statements(context)
             lnum = i,
             text = trim(line),
             reason = "Debug output tends to leak into commits and production logs.",
+            -- Deleting the whole line is the unambiguous fix. Expressed as a
+            -- range from the start of this line to the start of the next, so
+            -- the newline goes with it.
+            fix = {
+              kind = "delete_line",
+              start_lnum = i,
+              start_col = 0,
+              end_lnum = i + 1,
+              end_col = 0,
+              replacement = {},
+            },
           })
           break
         end
@@ -146,6 +157,33 @@ function M.long_functions(context)
 end
 
 -- R004: loose equality in JS/TS ---------------------------------------
+---Locate a loose equality operator and return its 0-indexed column.
+---Returns nil when the line contains only strict operators.
+---@param line string
+---@return integer|nil col0
+---@return string|nil op  "==" or "!="
+local function find_loose_operator(line)
+  local init = 1
+  while true do
+    local s_idx, e_idx = line:find("[=!]=", init)
+    if not s_idx then
+      return nil, nil
+    end
+
+    local before = s_idx > 1 and line:sub(s_idx - 1, s_idx - 1) or ""
+    local after = line:sub(e_idx + 1, e_idx + 1)
+    local op = line:sub(s_idx, e_idx)
+
+    -- Reject when part of ===, !==, <=, >= or =~.
+    local part_of_strict = after == "=" or before == "=" or before == "<" or before == ">" or before == "!"
+    if not part_of_strict then
+      return s_idx - 1, op
+    end
+
+    init = e_idx + 1
+  end
+end
+
 function M.loose_equality(context)
   local lang = context.metadata.language
   if not lang:match("^javascript") and not lang:match("^typescript") then
@@ -155,9 +193,8 @@ function M.loose_equality(context)
   local out = {}
   for i, line in ipairs(context.buffer.lines) do
     if not is_comment(line, lang) then
-      -- `==` or `!=` not followed/preceded by another `=`
-      local col = line:find("[^=!<>]==[^=]") or line:find("!=[^=]")
-      if col then
+      local col0, op = find_loose_operator(line)
+      if col0 then
         table.insert(out, {
           rule = "R004",
           title = "Loose equality comparison",
@@ -167,6 +204,14 @@ function M.loose_equality(context)
           lnum = i,
           text = trim(line),
           reason = "Prefer === / !== to avoid type coercion surprises.",
+          fix = {
+            kind = "replace",
+            start_lnum = i,
+            start_col = col0,
+            end_lnum = i,
+            end_col = col0 + 2,
+            replacement = { op == "==" and "===" or "!==" },
+          },
         })
       end
     end

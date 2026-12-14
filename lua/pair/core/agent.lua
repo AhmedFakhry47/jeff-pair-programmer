@@ -145,6 +145,12 @@ function M.analyze(bufnr, callback)
         return
       end
 
+      -- Stamp each suggestion with the tick it was computed against, so an
+      -- accept can detect that the buffer has moved on.
+      for _, s in ipairs(suggestions or {}) do
+        s.changedtick = request.changedtick
+      end
+
       local function deliver()
         -- Drop superseded requests and results that describe code the user has
         -- already changed: the line numbers would point at the wrong text.
@@ -246,14 +252,91 @@ end
 
 -- Suggestion actions ---------------------------------------------------
 
+---Apply a suggestion's fix as a single undoable edit (ISS-013).
+---@param bufnr integer
+---@param fix table
+---@return boolean ok
+---@return string|nil err
+function M.apply_fix(bufnr, fix)
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return false, "buffer is no longer valid"
+  end
+
+  local line_count = vim.api.nvim_buf_line_count(bufnr)
+  if fix.start_lnum > line_count then
+    return false, "the suggestion refers to a line that no longer exists"
+  end
+
+  -- nvim_buf_set_text is 0-indexed; rule fixes are 1-indexed lines.
+  local start_row = fix.start_lnum - 1
+  local start_col = fix.start_col
+  local end_row = fix.end_lnum - 1
+  local end_col = fix.end_col
+
+  -- A delete_line fix spans [this line, next line) so the trailing newline is
+  -- removed with it. On the *last* line there is no next line to anchor to;
+  -- clamping forward would leave an empty line behind, so anchor backwards to
+  -- the end of the previous line instead and take the preceding newline.
+  if end_row > line_count - 1 then
+    if start_row > 0 then
+      local prev = vim.api.nvim_buf_get_lines(bufnr, start_row - 1, start_row, false)[1] or ""
+      start_row = start_row - 1
+      start_col = #prev
+    end
+    end_row = line_count - 1
+    end_col = #(vim.api.nvim_buf_get_lines(bufnr, end_row, end_row + 1, false)[1] or "")
+  end
+
+  local ok, err =
+    pcall(vim.api.nvim_buf_set_text, bufnr, start_row, start_col, end_row, end_col, fix.replacement)
+
+  if not ok then
+    return false, tostring(err)
+  end
+  return true, nil
+end
+
+---Accept the selected suggestion: apply its fix if it has one, otherwise jump
+---to the line. Suggestions without a fix are labelled "go to" in the panel.
 function M.accept()
   local suggestion = ui.current_suggestion()
   if not suggestion then
     return
   end
-  state.accept_suggestion(ui.state.source_bufnr, suggestion)
+
+  local bufnr = ui.state.source_bufnr
+  local index = ui.state.cursor
+
+  if suggestion.fix and bufnr then
+    -- Refuse to edit a buffer that changed after the suggestion was produced:
+    -- the recorded columns would land on different text.
+    local tick = vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_get_changedtick(bufnr) or nil
+    if suggestion.changedtick and tick and suggestion.changedtick ~= tick then
+      vim.notify(
+        "pair.nvim: buffer changed since this suggestion was made - re-run :PairAnalyze",
+        vim.log.levels.WARN
+      )
+      ui.remove(index)
+      return
+    end
+
+    local applied, err = M.apply_fix(bufnr, suggestion.fix)
+    if not applied then
+      vim.notify("pair.nvim: could not apply fix: " .. tostring(err), vim.log.levels.ERROR)
+      return
+    end
+
+    state.accept_suggestion(bufnr, suggestion)
+    ui.remove(index)
+    -- The buffer changed, so every other suggestion's line numbers are now
+    -- suspect. Re-analyse rather than show stale rows.
+    M.schedule_analysis(bufnr)
+    return
+  end
+
+  state.accept_suggestion(bufnr, suggestion)
   ui.goto_suggestion(suggestion)
-  ui.remove(ui.state.cursor)
+  ui.remove(index)
 end
 
 function M.reject()

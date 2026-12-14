@@ -8,9 +8,10 @@ in a dedicated floating panel plus `vim.diagnostic` entries.
 > **no AI/LLM backend** and no network code anywhere in this plugin.
 
 ```
-make test     # 89 assertions, inside a real Neovim
+make test     # 116 assertions, inside a real Neovim
 make smoke    # loads as a user would; fails on ANY error output
-make check    # lint + format + test + smoke
+make eval     # suggestion quality vs a labelled corpus; fails on regression
+make check    # lint + format + test + smoke + eval
 ```
 
 ## Requirements
@@ -57,7 +58,11 @@ Verify the install with `:checkhealth pair`.
 2. Type. Analysis runs `delay_ms` after you stop (300ms by default).
 3. Suggestions appear in the panel on the right and as diagnostics in the gutter.
 4. `<leader>ap` focuses/toggles the panel; inside the panel use `j`/`k` to move,
-   `<CR>` to accept (jumps to the line), `x` to reject, `q` to close.
+   `<CR>` to apply or jump, `x` to dismiss, `q` to close.
+
+Suggestions marked `*` carry a fix and `<CR>` **applies it** as a single
+undoable edit. Unmarked suggestions have no safe mechanical fix, so `<CR>`
+jumps to the line instead - the panel footer says which.
 
 ### Commands
 
@@ -83,8 +88,8 @@ suggestion panel.
 | global | `<leader>ax` | Explain selected suggestion |
 | global | `<leader>ai` | Pause suggestions |
 | panel | `j` / `k` | Next / previous suggestion |
-| panel | `<CR>` | Accept (jump to the line) |
-| panel | `x` | Reject |
+| panel | `<CR>` | Apply the fix (`*` rows), or jump to the line |
+| panel | `x` | Dismiss |
 | panel | `q` / `<Esc>` | Close panel |
 
 ## Analysis rules
@@ -164,12 +169,18 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test     # run the Lua suite inside a real Neovim (no external deps)
-make smoke    # load as a user would; fails on ANY error output
-make lint     # luacheck, if installed
-make format   # stylua --check, if installed
-make check    # everything above
+make test        # run the Lua suite inside a real Neovim (no external deps)
+make smoke       # load as a user would; fails on ANY error output
+make eval        # precision/recall over eval/corpus, vs the committed baseline
+make eval-update # re-record the baseline (only for reviewed improvements)
+make lint        # luacheck, if installed
+make format      # stylua --check, if installed
+make check       # everything above
 ```
+
+`make eval` is the guard against "the suggestions changed but nobody knows
+whether they improved". Each corpus fixture also declares findings that must
+*not* fire; triggering one fails the build.
 
 Tests run inside `nvim --headless -l`, so they exercise the genuine `vim.*` API
 rather than a mock.
@@ -183,8 +194,11 @@ lua/pair/
   config/
     default.lua               pure defaults table (no vim.* calls)
     init.lua                  merge + validate + active config
+  providers/
+    init.lua                  provider registry
+    rules.lua                 the rule engine as a provider
   core/
-    agent.lua                 autocmds, per-buffer debouncers, accept/reject
+    agent.lua                 autocmds, debouncers, apply/dismiss
     context_builder.lua       buffer/file/project context capture
     rules.lua                 the analysis rules (pure functions)
     recommendation_generator.lua  filter -> rank -> dedupe -> truncate -> format
