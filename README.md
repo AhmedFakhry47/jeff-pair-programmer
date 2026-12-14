@@ -46,6 +46,29 @@ only light exercise. 1.0 should mean "interfaces stable and measured".
 
 ## Installation
 
+### Setup script
+
+From a clone, this checks your Neovim version, verifies the plugin loads,
+installs the dev tooling and runs the test suite:
+
+```bash
+./scripts/setup.sh              # safe: changes nothing outside dev tooling
+./scripts/setup.sh --check      # report only
+./scripts/setup.sh --dry-run    # show what would happen
+```
+
+Optional extras, each behind its own flag so nothing invasive happens by
+default:
+
+| Flag | Does |
+|------|------|
+| `--with-model` | Installs ollama and pulls `qwen2.5-coder:3b` (~2GB) |
+| `--with-config` | Writes a lazy.nvim spec to `~/.config/nvim/lua/plugins/pair.lua` (backs up any existing file) |
+| `--dev` | `uv sync` for the Python sidecar (ranker training) |
+| `--all` | All of the above |
+
+`make setup` and `make setup-all` are shorthands.
+
 ### lazy.nvim
 
 ```lua

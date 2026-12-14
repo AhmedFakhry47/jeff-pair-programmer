@@ -1,9 +1,19 @@
-.PHONY: test smoke lint format eval eval-update ranker sidecar-test check all
+.PHONY: setup setup-all test smoke lint format eval eval-update ranker sidecar-test check all
 
 NVIM ?= nvim
 PLUGIN_DIR := $(shell pwd)
 
 all: check
+
+## Check prerequisites, install dev tooling and verify the install.
+## Safe by default; see scripts/setup.sh --help for the optional extras.
+setup:
+	@./scripts/setup.sh
+
+## Everything: dev tooling, the local model, the Python sidecar and a
+## lazy.nvim spec written into your Neovim config.
+setup-all:
+	@./scripts/setup.sh --all
 
 ## Run the full Lua test suite inside a real Neovim.
 test:
