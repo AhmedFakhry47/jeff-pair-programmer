@@ -457,6 +457,11 @@ function M.register_hooks()
   end)
 
   on({ "TextChanged", "TextChangedI", "InsertLeave" }, function(event)
+    -- Attach lazily: a plugin manager can start the agent after the buffer was
+    -- opened, and the scheduled attach in start() can lose the race with the
+    -- first keystroke. attach() is idempotent and cheap, so making typing
+    -- self-healing is better than depending on event ordering.
+    M.attach(event.buf)
     M.schedule_analysis(event.buf)
   end)
 
@@ -503,9 +508,14 @@ function M.start()
   M.setup_keymaps()
   M._running = true
 
-  -- Pick up the buffer that is already open at setup time.
+  -- Pick up buffers that were already open when setup ran - with lazy loading
+  -- that is the normal case, not the exception.
   vim.schedule(function()
-    M.attach(vim.api.nvim_get_current_buf())
+    for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(bufnr) then
+        M.attach(bufnr)
+      end
+    end
   end)
 
   return M

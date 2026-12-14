@@ -156,6 +156,41 @@ describe("integration", function()
     end)
   end)
 
+  describe("lazy-load resilience", function()
+    it("attaches on typing even if the attach event was missed", function()
+      -- Reproduces the plugin-manager case: the buffer exists before the agent
+      -- starts, so BufEnter/FileType already fired for it.
+      local bufnr = t.make_buffer({ "const a = 1;" }, "javascript")
+      pair.setup({ filetypes = { "javascript" }, delay_ms = 10, ui = { auto_open = false } })
+      agent.detach(bufnr)
+      expect.falsy(agent.is_attached(bufnr), "precondition: not attached")
+
+      -- The user types.
+      agent.register_hooks()
+      vim.api.nvim_exec_autocmds("TextChangedI", { buffer = bufnr })
+
+      expect.truthy(agent.is_attached(bufnr), "typing must attach the buffer")
+
+      pair.detach(bufnr)
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end)
+
+    it("picks up buffers that were already open when setup ran", function()
+      local bufnr = t.make_buffer({ "console.log(1);" }, "javascript")
+      vim.api.nvim_set_current_buf(bufnr)
+
+      pair.setup({ filetypes = { "javascript" }, delay_ms = 10, ui = { auto_open = false } })
+      vim.wait(500, function()
+        return agent.is_attached(bufnr)
+      end, 10)
+
+      expect.truthy(agent.is_attached(bufnr), "already-open buffers must be attached")
+
+      pair.detach(bufnr)
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end)
+  end)
+
   describe("lsp diagnostic suppression", function()
     it("hides suggestions on lines a language server already flagged", function()
       pair.setup({ filetypes = { "javascript" }, ui = { auto_open = false } })
