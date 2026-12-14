@@ -20,6 +20,9 @@ M._inflight = nil
 M._warmed = false
 M._unavailable_reported = false
 M._cancelled = false
+-- Set once the model has answered, i.e. it is resident. Until then requests get
+-- the cold deadline rather than the warm one.
+M._ready = false
 
 ---Injection point for tests: replaced with a stub so the suite needs no HTTP
 ---server and no model. Signature: (url, body, opts, callback).
@@ -113,14 +116,26 @@ function M.prewarm()
     raw = true,
     keep_alive = cfg.keep_alive,
     options = { num_predict = 1 },
-  }, { timeout_ms = 30000 }, function() end)
+  }, { timeout_ms = cfg.cold_timeout_ms + 10000 }, function(err)
+    if not err then
+      M._ready = true
+    end
+  end)
 end
 
----The generator must not kill this provider before its own timeout, plus a
+---Deadline for the next request: generous while the model may still be
+---loading, tight once it has proven it is resident.
+---@return integer
+function M.current_timeout()
+  local cfg = config.get().local_llm
+  return M._ready and cfg.timeout_ms or cfg.cold_timeout_ms
+end
+
+---The generator must not kill this provider before its own deadline, plus a
 ---small grace period for process teardown.
 ---@return integer
 function M.get_timeout()
-  return config.get().local_llm.timeout_ms + 250
+  return M.current_timeout() + 250
 end
 
 ---@param context table
@@ -225,7 +240,7 @@ function M.generate(context, callback)
       temperature = cfg.temperature,
       stop = cfg.stop,
     },
-  }, { timeout_ms = cfg.timeout_ms }, function(req_err, decoded)
+  }, { timeout_ms = M.current_timeout() }, function(req_err, decoded)
     M._inflight = nil
 
     if req_err then
@@ -248,6 +263,9 @@ function M.generate(context, callback)
       return
     end
 
+    -- The model answered, so it is resident: later requests use the tight
+    -- warm deadline.
+    M._ready = true
     callback(nil, M.to_suggestions(decoded and decoded.response, context))
   end)
 end

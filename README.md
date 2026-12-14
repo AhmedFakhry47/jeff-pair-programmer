@@ -182,7 +182,8 @@ require("pair").setup({
     enabled = false,               -- opt-in; nothing is sent until you set this
     endpoint = "http://localhost:11434",
     model = "qwen2.5-coder:3b",
-    timeout_ms = 1000,
+    timeout_ms = 1000,            -- once the model is resident
+    cold_timeout_ms = 20000,      -- first request, while it loads
     keep_alive = "10m",           -- keep the model resident (cold load is ~16s)
     max_tokens = 24,              -- one line; ~20ms per extra token
     max_prompt_tokens = 1024,
@@ -224,6 +225,10 @@ other suggestion; applying inserts the first line.
 | Warm, end to end through the plugin | **~105ms** |
 | Context capture + prompt build | <2ms |
 | Fixed request overhead | ~100ms |
+
+The **first** request after startup may take seconds while the model loads;
+`setup()` pre-warms to avoid it, but a request can still race the load, so the
+first deadline is `cold_timeout_ms` and later ones are `timeout_ms`.
 
 Latency tracks **tokens generated** at roughly 50 tok/s, not request overhead.
 Because only the first line of a completion is ever applied, `\n` is in the

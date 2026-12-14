@@ -281,6 +281,42 @@ describe("local_llm provider", function()
     end)
   end)
 
+  describe("cold start", function()
+    it("uses a generous deadline until the model has answered once", function()
+      enable({ local_llm = { timeout_ms = 1000, cold_timeout_ms = 20000 } })
+      llm._ready = false
+
+      expect.equal(llm.current_timeout(), 20000, "cold: wait for the model to load")
+
+      local record = stub({ response = "x" })
+      generator.generate(ctx({ "a", "" }, 2), function() end)
+      expect.equal(record.last_timeout, 20000, "the cold deadline is what gets sent")
+
+      -- Having answered, the model is resident; tighten up.
+      expect.truthy(llm._ready)
+      expect.equal(llm.current_timeout(), 1000)
+
+      local second = stub({ response = "y" })
+      generator.generate(ctx({ "a", "" }, 2), function() end)
+      expect.equal(second.last_timeout, 1000, "warm requests must not wait 20s")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("does not mark the model ready when the request fails", function()
+      enable()
+      llm._ready = false
+      stub(nil, { err = "curl exited 7: connection refused" })
+
+      generator.generate(ctx({ "a", "" }, 2), function() end)
+
+      expect.falsy(llm._ready, "a failure is not evidence the model is loaded")
+      llm.request = nil
+      config.reset()
+    end)
+  end)
+
   describe("cancellation", function()
     it("kills an in-flight request", function()
       enable()

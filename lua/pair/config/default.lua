@@ -67,6 +67,10 @@ return {
     model = "qwen2.5-coder:3b",
     -- Warm latency on an M4 is ~190ms; 1s leaves headroom without stalling.
     timeout_ms = 1000,
+    -- The FIRST request after startup may have to wait for the model to load
+    -- (~16s for a 3B on an M4). Prewarm covers most of it, but a request can
+    -- still race it, so the first deadline is generous and later ones are not.
+    cold_timeout_ms = 20000,
     keep_alive = "10m", -- keep the model resident; cold load is ~16s
     -- Only the first line is ever applied, so ask for one line. Measured on
     -- an M4 with qwen2.5-coder:3b: stopping at the newline costs ~130ms and
