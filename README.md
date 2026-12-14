@@ -74,6 +74,7 @@ default:
 ```lua
 {
   "AhmedFakhry47/jeff-pair-programmer",
+  main = "pair",           -- REQUIRED: the module is `pair`, not the repo name
   event = "VeryLazy",
   opts = {},               -- same as calling require("pair").setup({})
 }
@@ -96,6 +97,13 @@ use({
 vim.opt.runtimepath:append("/path/to/jeff-pair-programmer")
 require("pair").setup({})
 ```
+
+> **`main = "pair"` is not optional for lazy.nvim.** Without it lazy derives the
+> module name from the repository (`jeff-pair-programmer`) and calls
+> `require("jeff-pair-programmer").setup(opts)`, which does not exist — the
+> plugin then loads but `setup()` never runs, so no autocmds are registered and
+> no suggestions appear. `packer` users calling `setup()` in `config` are
+> unaffected.
 
 Verify the install with `:checkhealth pair`.
 

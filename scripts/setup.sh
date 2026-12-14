@@ -236,6 +236,7 @@ if [ "$WITH_CONFIG" = 0 ]; then
   cat <<LUA
     {
       dir = "$REPO_ROOT",
+      main = "pair",
       event = "VeryLazy",
       opts = {},
     }
@@ -261,6 +262,10 @@ else
 return {
   {
     dir = "$REPO_ROOT",
+    -- Required: lazy.nvim would otherwise infer the module from the directory
+    -- name and call require("jeff_pair_programmer").setup(), which does not
+    -- exist - the plugin would load but never actually start.
+    main = "pair",
     event = "VeryLazy",
     opts = {
       -- Uncomment to enable local model completions and :PairChat.

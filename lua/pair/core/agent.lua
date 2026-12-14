@@ -442,7 +442,11 @@ function M.register_hooks()
     })
   end
 
-  on({ "BufEnter", "BufWinEnter" }, function(event)
+  -- FileType matters for lazy-loaded setups: a plugin manager typically starts
+  -- the agent at VeryLazy, long after BufEnter fired for the file the user
+  -- opened, and before that point the buffer may not even have a filetype yet.
+  -- Without this the first buffer of a session is never attached.
+  on({ "BufEnter", "BufWinEnter", "FileType" }, function(event)
     M.attach(event.buf)
   end)
 
