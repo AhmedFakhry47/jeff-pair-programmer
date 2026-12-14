@@ -1,25 +1,44 @@
 # neovim-pair-agent
 
+[![ci](https://github.com/AhmedFakhry47/jeff-pair-programmer/actions/workflows/ci.yml/badge.svg?branch=first-release)](https://github.com/AhmedFakhry47/jeff-pair-programmer/actions/workflows/ci.yml)
+
 A pair-programming side panel for Neovim. It watches the buffer you are editing,
-runs a set of analysis rules after you stop typing, and shows ranked suggestions
-in a dedicated floating panel plus `vim.diagnostic` entries.
+runs analysis after you stop typing, and shows ranked suggestions in a floating
+panel plus `vim.diagnostic` entries. With an optional local model it also
+completes code at the cursor and answers questions about it.
 
-> **Status:** working baseline. Rule-based analysis by default; an **optional,
-> opt-in local model provider** adds cursor completions. Nothing is sent
-> anywhere unless you enable it — see [Privacy](#privacy).
+## What it does, and what it doesn't
+
+Worth stating plainly, because the name sets a high expectation:
+
+| | |
+|---|---|
+| ✅ Flags issues as you type (5 rules, ~0.3ms) | ❌ Does not propose architectures |
+| ✅ Applies fixes with one keypress | ❌ Does not remember across sessions |
+| ✅ Completes the line at your cursor (~105ms) | ❌ Does not push back on your decisions |
+| ✅ Answers questions about your code (~1s) | ❌ Not a substitute for a human pair |
+| ✅ Learns which suggestions *you* accept | |
+
+It is a strong context-aware assistant. It is not a peer. A 3B local model has
+limits, and this README would rather say so than imply otherwise.
 
 ```
-make test     # 187 assertions, inside a real Neovim
-make smoke    # loads as a user would; fails on ANY error output
-make eval     # suggestion quality vs a labelled corpus; fails on regression
-make check    # lint + format + test + smoke + eval
+make check    # lint + format + test (187 assertions) + smoke + eval
 ```
+
+Verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
 
 ## Requirements
 
-- Neovim **0.10+** (tested on 0.10.4, 0.11.3, stable, nightly, 0.12)
-- No mandatory dependencies.
-- Optional, feature-detected: `nvim-treesitter`, `telescope.nvim`, `nvim-lspconfig`.
+- Neovim **0.10+** — enforced at `setup()` and verified in CI on 0.10.4,
+  0.11.3, stable and nightly. (`vim.system`, `vim.fs.joinpath` and
+  `vim.list_slice` are used unguarded; 0.9 genuinely cannot run this.)
+- **No mandatory dependencies.**
+- Optional, feature-detected: `nvim-treesitter`, `telescope.nvim`,
+  `nvim-lspconfig`.
+- Optional, for the model features: [ollama](https://ollama.com).
+- Optional, for *training* the ranker only: [uv](https://docs.astral.sh/uv/).
+  The plugin never needs Python at runtime — a test enforces that.
 
 ## Installation
 
@@ -282,21 +301,36 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test        # run the Lua suite inside a real Neovim (no external deps)
-make smoke       # load as a user would; fails on ANY error output
-make eval        # precision/recall over eval/corpus, vs the committed baseline
-make eval-update # re-record the baseline (only for reviewed improvements)
-make lint        # luacheck, if installed
-make format      # stylua --check, if installed
-make check       # everything above
+make test         # 187 assertions in a real Neovim (no external deps)
+make smoke        # load as a user would; fails on ANY error output
+make eval         # precision/recall over eval/corpus vs the committed baseline
+make eval-update  # re-record the baseline (only for reviewed improvements)
+make lint         # luacheck
+make format       # stylua --check
+make ranker       # train the acceptance ranker from your feedback log
+make sidecar-test # Python sidecar smoke test
+make check        # lint + format + test + smoke + eval
 ```
+
+Tests run inside `nvim --headless -l`, so they exercise the genuine `vim.*` API
+rather than a mock. 14 spec files, plus a 4-file labelled corpus for `eval`.
 
 `make eval` is the guard against "the suggestions changed but nobody knows
 whether they improved". Each corpus fixture also declares findings that must
 *not* fire; triggering one fails the build.
 
-Tests run inside `nvim --headless -l`, so they exercise the genuine `vim.*` API
-rather than a mock.
+**`make lint` and `make format` skip with a notice when the tools are missing
+locally, but fail hard when `CI` is set.** Five consecutive red CI runs once
+went unnoticed because a local `make check` silently skipped them.
+
+Install the tooling (note that luacheck must be built against LuaJIT — the
+default `luarocks install luacheck` produces a binary that cannot load):
+
+```bash
+brew install neovim stylua luajit luarocks
+luarocks --lua-dir=/opt/homebrew/opt/luajit --lua-version=5.1 install luacheck
+export PATH="$HOME/.luarocks/bin:$PATH"
+```
 
 ## Architecture
 
@@ -325,9 +359,19 @@ lua/pair/
   ui/rendering_engine.lua     scratch-buffer float panel
   integrations/lsp.lua        LspAttach hooks, diagnostic merging
   skills/                     code_review, code_gen, linter
-plugin/pair.lua               user commands (lazy; no require at load)
+plugin/pair.lua               12 user commands (lazy; no require at load)
+lua/tests/                    14 spec files + harness
 tests/run.lua                 test entry point
-lua/tests/                    7 spec files + harness
+
+eval/
+  corpus/                     labelled fixtures (.expected.json sidecars)
+  run.lua                     precision/recall runner
+  baseline.json               committed baseline; regressions fail the build
+
+tools/                        Python sidecar, uv-managed, DEV-TIME ONLY
+  src/pair_tools/ranker/      trains ranker.json; emits data, never executes
+
+.github/workflows/ci.yml      Neovim matrix + lint + sidecar
 ```
 
 The public API is the set of functions in `lua/pair/init.lua`; each is annotated
