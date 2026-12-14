@@ -128,6 +128,22 @@ comments. Anything longer-form belongs in the gitignored `docs/` tree.
 - Explain **why** in the body, and reference the ticket (`ISS-00x`) and defect
   ids (`D-xx`).
 
+## Licensing of contributions
+
+This project is licensed under **Apache License 2.0**.
+
+Under section 5, any contribution you intentionally submit for inclusion is
+licensed under those same terms, with no additional conditions, unless you
+state otherwise explicitly. No separate CLA is required.
+
+Two obligations are worth knowing because they bind anyone redistributing a
+modified copy (section 4):
+
+- modified files must carry prominent notices stating that you changed them;
+- the `NOTICE` file must be preserved and its contents propagated.
+
+Neither applies to ordinary pull requests against this repository.
+
 ## Pull requests
 
 1. `make check` passes at the repository root

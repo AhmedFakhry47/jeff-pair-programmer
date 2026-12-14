@@ -429,4 +429,9 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for conventions.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache License 2.0 — see [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
+
+Permissive: use, modify, redistribute and sell, including in closed-source
+products. Apache-2.0 additionally grants patent rights from contributors and
+requires that modified files state they were changed. Note that it is **not**
+compatible with GPLv2 (it is with GPLv3).
