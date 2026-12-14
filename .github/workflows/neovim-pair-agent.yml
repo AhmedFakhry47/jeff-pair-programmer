@@ -1,0 +1,68 @@
+name: neovim-pair-agent
+
+on:
+  push:
+    paths:
+      - "neovim-pair-agent/**"
+      - ".github/workflows/neovim-pair-agent.yml"
+  pull_request:
+    paths:
+      - "neovim-pair-agent/**"
+      - ".github/workflows/neovim-pair-agent.yml"
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: neovim-pair-agent
+
+jobs:
+  test:
+    name: test (nvim ${{ matrix.nvim }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nvim: ["v0.9.5", "v0.10.4", "stable", "nightly"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Neovim ${{ matrix.nvim }}
+        uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+
+      - name: Version
+        run: nvim --version
+
+      - name: Test suite
+        run: make test
+
+      - name: Smoke test (must load with zero error output)
+        run: make smoke
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: leafo/gh-actions-lua@v10
+        with:
+          luaVersion: "5.1"
+
+      - uses: leafo/gh-actions-luarocks@v4
+
+      - name: Install luacheck
+        run: luarocks install luacheck
+
+      - name: luacheck
+        run: luacheck lua plugin tests
+
+      - name: stylua
+        uses: JohnnyMorganz/stylua-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: latest
+          args: --check neovim-pair-agent/lua neovim-pair-agent/plugin neovim-pair-agent/tests
