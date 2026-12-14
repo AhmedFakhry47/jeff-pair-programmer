@@ -1,4 +1,4 @@
-.PHONY: test smoke lint format check all
+.PHONY: test smoke lint format eval eval-update check all
 
 NVIM ?= nvim
 PLUGIN_DIR := $(shell pwd)
@@ -8,6 +8,18 @@ all: check
 ## Run the full Lua test suite inside a real Neovim.
 test:
 	@$(NVIM) --headless -l tests/run.lua
+
+## Measure suggestion quality against the labelled corpus, and fail on any
+## regression versus the committed baseline.
+eval:
+	@$(NVIM) --headless -l eval/run.lua --baseline eval/baseline.json
+
+## Re-record the baseline. Only run this when a change is a deliberate,
+## reviewed improvement - never to make a red build go green.
+eval-update:
+	@$(NVIM) --headless -l eval/run.lua --json 2>/dev/null | python3 -m json.tool > eval/baseline.json
+	@echo "baseline updated:"
+	@$(NVIM) --headless -l eval/run.lua
 
 ## Load the plugin exactly as a user would and fail on any error output.
 smoke:
@@ -40,4 +52,4 @@ format:
 	fi
 
 ## Everything CI runs.
-check: lint format test smoke
+check: lint format test smoke eval

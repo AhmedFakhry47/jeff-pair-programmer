@@ -25,5 +25,7 @@ local exit_code = harness.run({
   "tests.integration_spec",
 })
 
-vim.cmd("qall!")
+-- NOTE: do NOT call vim.cmd("qall!") here. It exits the process with status 0
+-- before os.exit() runs, so a failing suite would report success and CI would
+-- stay green. os.exit() terminates and sets the status in one step.
 os.exit(exit_code)

@@ -1,0 +1,8 @@
+{
+  "language": "javascript",
+  "expected": [],
+  "false_positives": [
+    { "rule": "R001", "lnum": 1, "why": "clean file: nothing should be reported at all" },
+    { "rule": "R004", "lnum": 2, "why": "=== must not be flagged" }
+  ]
+}

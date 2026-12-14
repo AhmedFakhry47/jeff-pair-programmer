@@ -1,0 +1,11 @@
+{
+  "language": "python",
+  "expected": [
+    { "rule": "R001", "lnum": 12, "why": "print() left in source" },
+    { "rule": "R005", "lnum": 13, "why": "subprocess.call with shell=True" }
+  ],
+  "false_positives": [
+    { "rule": "R002", "lnum": 11, "why": "FIXME(jeff) has an owner and must not be flagged" },
+    { "rule": "R001", "lnum": 18, "why": "a docstring is not a debug statement" }
+  ]
+}

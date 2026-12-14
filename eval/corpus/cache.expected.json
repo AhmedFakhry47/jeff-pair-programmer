@@ -1,0 +1,11 @@
+{
+  "language": "lua",
+  "expected": [
+    { "rule": "R001", "lnum": 17, "why": "print() left in source" },
+    { "rule": "R005", "lnum": 23, "why": "os.execute with interpolated input" }
+  ],
+  "false_positives": [
+    { "rule": "R002", "lnum": 3, "why": "TODO(#42) has an owner" },
+    { "rule": "R004", "lnum": 10, "why": "R004 is JS/TS only and must not fire on Lua ==" }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+    "recall": 1,
+    "f1": 1,
+    "totals": {
+        "tp": 8,
+        "fp": 0,
+        "forbidden": 0,
+        "fn": 0
+    },
+    "per_rule": {
+        "R005": {
+            "recall": 1,
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1
+        },
+        "R004": {
+            "recall": 1,
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1
+        },
+        "R002": {
+            "recall": 1,
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1
+        },
+        "R001": {
+            "recall": 1,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1
+        }
+    },
+    "latency_ms": {
+        "p50": 0.39,
+        "p95": 2.61
+    },
+    "corpus_files": 4,
+    "precision": 1
+}

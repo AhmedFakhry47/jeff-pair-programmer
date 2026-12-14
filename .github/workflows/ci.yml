@@ -34,6 +34,9 @@ jobs:
       - name: Smoke test (must load with zero error output)
         run: make smoke
 
+      - name: Suggestion quality (fails on regression vs committed baseline)
+        run: make eval
+
   lint:
     name: lint
     runs-on: ubuntu-latest

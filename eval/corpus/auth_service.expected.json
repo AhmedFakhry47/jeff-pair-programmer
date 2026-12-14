@@ -1,0 +1,14 @@
+{
+  "language": "javascript",
+  "expected": [
+    { "rule": "R004", "lnum": 14, "why": "user == null" },
+    { "rule": "R001", "lnum": 17, "why": "console.log left in source" },
+    { "rule": "R002", "lnum": 21, "why": "TODO without an owner" },
+    { "rule": "R004", "lnum": 24, "why": "!= false" }
+  ],
+  "false_positives": [
+    { "rule": "R005", "lnum": 4, "why": "identifier 'retrieval' assigned, not a call to eval" },
+    { "rule": "R005", "lnum": 10, "why": "retrieval(id) literally contains the substring 'eval(' - the %f[%w] frontier guard must reject it" },
+    { "rule": "R004", "lnum": 18, "why": "=== is strict equality and must not be flagged" }
+  ]
+}
