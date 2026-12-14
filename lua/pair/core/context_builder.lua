@@ -52,12 +52,41 @@ function M.detect_language(bufnr)
   return (ext and EXT_TO_LANG[ext]) or "unknown"
 end
 
+-- Parsing is the expensive part of capture, so cache per buffer+changedtick.
+local ts_cache = {}
+
+-- Node types that count as "the thing I am currently writing", across the
+-- grammars we support.
+local ENCLOSING_TYPES = {
+  function_declaration = true,
+  function_definition = true,
+  function_item = true,
+  method_declaration = true,
+  method_definition = true,
+  arrow_function = true,
+  function_expression = true,
+  class_declaration = true,
+  class_definition = true,
+  struct_item = true,
+  impl_item = true,
+  table_constructor = true,
+}
+
+---Treesitter info for a buffer, including the smallest enclosing function or
+---class around the cursor - which is what a prompt should contain (ISS-016).
 ---@param bufnr integer
----@return table|nil treesitter info, nil when no parser is available
-function M.get_treesitter_info(bufnr)
+---@param cursor table|nil {line=1-indexed, col=0-indexed}
+---@return table|nil nil when no parser is available
+function M.get_treesitter_info(bufnr, cursor)
   bufnr = bufnr or 0
   if not config.get().analysis.enable_treesitter then
     return nil
+  end
+
+  local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+  local cached = ts_cache[bufnr]
+  if cached and cached.tick == tick and cached.cursor_line == (cursor and cursor.line) then
+    return cached.info
   end
 
   local ok, parser = pcall(vim.treesitter.get_parser, bufnr)
@@ -71,12 +100,39 @@ function M.get_treesitter_info(bufnr)
     return nil
   end
 
-  local root = tree:root()
-  return {
+  local info = {
     lang = parser:lang(),
-    root_type = root:type(),
-    node_count = root:child_count(),
+    root_type = tree:root():type(),
+    enclosing = nil,
   }
+
+  if cursor then
+    local got, node = pcall(vim.treesitter.get_node, {
+      bufnr = bufnr,
+      pos = { cursor.line - 1, cursor.col },
+    })
+    while got and node do
+      if ENCLOSING_TYPES[node:type()] then
+        local srow, _, erow, _ = node:range()
+        info.enclosing = {
+          type = node:type(),
+          start_lnum = srow + 1,
+          end_lnum = erow + 1,
+        }
+        break
+      end
+      node = node:parent()
+    end
+  end
+
+  ts_cache[bufnr] = { tick = tick, cursor_line = cursor and cursor.line, info = info }
+  return info
+end
+
+---Drop cached parses for a buffer (called on detach).
+---@param bufnr integer
+function M.forget(bufnr)
+  ts_cache[bufnr] = nil
 end
 
 ---Cursor position for the window currently displaying `bufnr` (or 0,0).
@@ -156,34 +212,47 @@ function M.capture_project(bufnr)
   local start = name ~= "" and vim.fn.fnamemodify(name, ":p:h") or nil
   local root, marker = M.find_project_root(start)
 
-  local clients = lsp_clients(bufnr)
-  local servers = {}
-  for _, client in ipairs(clients) do
-    table.insert(servers, client.name)
-  end
-
+  -- `root` is consumed by the prompt builder to label the file relative to the
+  -- project. Anything else gathered here had no consumer and was removed.
   return {
     root = root,
     marker = marker,
-    lsp = { count = #clients, servers = servers },
   }
 end
 
+---Cursor-centred slice of the buffer (ISS-016).
+---
+---`capture_buffer` returns the file from the top, which for a long file does
+---not contain the line being edited. A prompt must always include the cursor,
+---so take a window around it instead.
+---@param bufnr integer
+---@param cursor table {line=1-indexed, col=0-indexed}
 ---@return table
-function M.capture_workspace()
-  local open = {}
-  for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(b) then
-      local name = vim.api.nvim_buf_get_name(b)
-      if name ~= "" then
-        table.insert(open, name)
-      end
+function M.capture_window(bufnr, cursor)
+  bufnr = bufnr or 0
+  local analysis = config.get().analysis
+  local total = vim.api.nvim_buf_line_count(bufnr)
+
+  local first = math.max(1, cursor.line - analysis.window_before)
+  local last = math.min(total, cursor.line + analysis.window_after)
+
+  -- Prefer the enclosing function when Treesitter can find one and it fits.
+  local ts = M.get_treesitter_info(bufnr, cursor)
+  if ts and ts.enclosing then
+    local span = ts.enclosing.end_lnum - ts.enclosing.start_lnum
+    if span <= (analysis.window_before + analysis.window_after) then
+      first = math.min(first, ts.enclosing.start_lnum)
+      last = math.max(last, math.min(total, ts.enclosing.end_lnum))
     end
   end
 
   return {
-    buffer_count = #open,
-    open_files = open,
+    start_lnum = first,
+    end_lnum = last,
+    cursor_lnum = cursor.line,
+    cursor_col = cursor.col,
+    lines = vim.api.nvim_buf_get_lines(bufnr, first - 1, last, false),
+    enclosing = ts and ts.enclosing or nil,
   }
 end
 
@@ -194,15 +263,18 @@ function M.capture(bufnr)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
 
   local depth = config.get().analysis.depth
+  local cursor = M.get_cursor(bufnr)
+
   local context = {
     bufnr = bufnr,
     depth = depth,
     buffer = M.capture_buffer(bufnr),
+    window = M.capture_window(bufnr, cursor),
     metadata = {
       timestamp = os.time(),
       language = M.detect_language(bufnr),
       mode = vim.fn.mode(),
-      treesitter = M.get_treesitter_info(bufnr),
+      treesitter = M.get_treesitter_info(bufnr, cursor),
     },
   }
 
@@ -212,7 +284,6 @@ function M.capture(bufnr)
 
   if depth == "project" then
     context.project = M.capture_project(bufnr)
-    context.workspace = M.capture_workspace()
   end
 
   return context

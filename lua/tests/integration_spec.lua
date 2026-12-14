@@ -86,14 +86,21 @@ describe("integration", function()
       vim.api.nvim_buf_delete(bufnr, { force = true })
     end)
 
-    it("skips buffers over the line limit", function()
-      pair.setup({ filetypes = { "javascript" }, analysis = { max_lines = 5 } })
+    it("attaches to a large buffer but the rules provider declines it", function()
+      -- The size cap moved from the agent to the rules provider (ISS-016), so
+      -- a large buffer still attaches and window-based providers can serve it,
+      -- while the line-scanning rules opt out.
+      pair.setup({ filetypes = { "javascript" }, analysis = { max_lines = 5 }, ui = { auto_open = false } })
       local lines = {}
       for i = 1, 20 do
-        lines[i] = "const x" .. i .. " = " .. i .. ";"
+        lines[i] = "console.log(" .. i .. ");"
       end
       local bufnr = t.make_buffer(lines, "javascript")
-      expect.falsy(pair.attach(bufnr))
+
+      expect.truthy(pair.attach(bufnr), "attach is no longer blocked by size")
+      expect.equal(#pair.analyze(bufnr), 0, "but the rules provider produces nothing")
+
+      pair.detach(bufnr)
       vim.api.nvim_buf_delete(bufnr, { force = true })
       config.reset()
     end)

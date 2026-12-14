@@ -52,8 +52,10 @@ describe("context_builder", function()
     config.setup({ analysis = { depth = "project" } })
     local deep = context_builder.capture(bufnr)
     expect.truthy(deep.project)
-    expect.truthy(deep.workspace)
-    expect.equal(type(deep.project.lsp.count), "number")
+    -- `workspace` and `project.lsp` were removed: nothing consumed them
+    -- (ISS-016, "no dead context").
+    expect.falsy(deep.workspace)
+    expect.falsy(deep.project.lsp)
 
     vim.api.nvim_buf_delete(bufnr, { force = true })
     config.reset()

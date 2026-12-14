@@ -57,9 +57,6 @@ local function is_analysable(bufnr)
   if buftype ~= "" then
     return false
   end
-  if vim.api.nvim_buf_line_count(bufnr) > config.get().analysis.max_lines then
-    return false
-  end
   return M.is_supported_filetype(bufnr)
 end
 
@@ -240,6 +237,7 @@ function M.detach(bufnr)
   end
   M._attached[bufnr] = nil
   state.cleanup_buffer(bufnr)
+  context_builder.forget(bufnr)
   if vim.api.nvim_buf_is_valid(bufnr) then
     vim.diagnostic.reset(DIAG_NS, bufnr)
   end

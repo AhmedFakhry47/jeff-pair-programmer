@@ -29,7 +29,10 @@ return {
   -- Analysis -----------------------------------------------------------
   analysis = {
     depth = "file", -- "buffer" | "file" | "project"
-    max_lines = 2000, -- buffers larger than this are skipped
+    max_lines = 2000, -- buffers larger than this are skipped by the rules provider
+    -- Cursor-centred window used for prompt construction (ISS-016).
+    window_before = 80,
+    window_after = 40,
     enable_treesitter = true,
     project_markers = {
       "package.json",

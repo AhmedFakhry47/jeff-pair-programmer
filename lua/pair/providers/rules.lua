@@ -12,10 +12,13 @@ local M = {}
 M.name = "rules"
 M.synchronous = true
 
----@param _context table
+---The rule engine scans whole lines, so very large buffers are declined here
+---rather than in the agent - window-based providers can still serve them.
+---@param context table
 ---@return boolean
-function M.supports(_context)
-  return true
+function M.supports(context)
+  local max_lines = config.get().analysis.max_lines
+  return (context.buffer.line_count or 0) <= max_lines
 end
 
 ---@param context table
