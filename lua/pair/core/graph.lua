@@ -51,20 +51,29 @@ local LOOP_NODES = {
   repeat_statement = true,
 }
 
--- Node types that branch, for cyclomatic complexity.
+-- Node types that branch, for cyclomatic complexity. Grammars name these
+-- differently - Python has elif_clause, Lua has elseif_statement - so the set
+-- spans several languages rather than assuming one.
 local BRANCH_NODES = {
+  -- shared
   if_statement = true,
-  elif_clause = true,
-  else_clause = true,
-  case_clause = true,
-  when_clause = true,
+  switch_statement = true,
   conditional_expression = true,
   ternary_expression = true,
-  catch_clause = true,
+  -- python
+  elif_clause = true,
+  else_clause = true,
   except_clause = true,
-  switch_statement = true,
-  and_operator = true,
-  or_operator = true,
+  -- lua
+  elseif_statement = true,
+  else_statement = true,
+  -- js / ts / java / go
+  switch_case = true,
+  case_clause = true,
+  catch_clause = true,
+  -- ruby
+  when_clause = true,
+  when = true,
 }
 
 ---@param lang string
@@ -224,13 +233,51 @@ end
 -- Heuristic backend ----------------------------------------------------
 
 local HEURISTIC = {
-  python = { pattern = "^(%s*)def%s+([%w_]+)%s*%(", indent = true },
-  ruby = { pattern = "^(%s*)def%s+([%w_%.]+)", indent = true },
-  lua = { pattern = "^(%s*)[%w_%.:]*%s*function%s*([%w_%.:]*)%s*%(", braces = "end" },
-  javascript = { pattern = "^(%s*)[%w_%s%.]-function%s+([%w_]*)%s*%(", braces = "{}" },
-  typescript = { pattern = "^(%s*)[%w_%s%.]-function%s+([%w_]*)%s*%(", braces = "{}" },
-  go = { pattern = "^(%s*)func%s+%(?[%w_%s%*]*%)?%s*([%w_]*)%s*%(", braces = "{}" },
+  python = { patterns = { "^(%s*)def%s+([%w_]+)%s*%(" }, indent = true },
+  ruby = { patterns = { "^(%s*)def%s+([%w_%.]+)" }, indent = true },
+  -- Lua delimits blocks with keywords, not braces.
+  lua = { patterns = { "^(%s*)[%w_%.:]*%s*function%s*([%w_%.:]*)%s*%(" }, keywords = true },
+  javascript = { patterns = { "^(%s*)[%w_%s%.]-function%s+([%w_]*)%s*%(" }, braces = true },
+  typescript = { patterns = { "^(%s*)[%w_%s%.]-function%s+([%w_]*)%s*%(" }, braces = true },
+  -- Go: methods carry a receiver in parentheses before the name, so the plain
+  -- form must be tried only after the method form.
+  go = {
+    patterns = {
+      "^(%s*)func%s+%([^)]*%)%s*([%w_]+)%s*%(",
+      "^(%s*)func%s+([%w_]+)%s*%(",
+    },
+    braces = true,
+  },
 }
+
+-- Lua keywords that open a block needing a matching `end`. `do` is excluded:
+-- it always accompanies a for/while that is already counted, and counting both
+-- would double the depth.
+local LUA_OPENERS = { "function", "if", "for", "while" }
+
+---Strip a trailing `--` comment, so `-- end of function` is not counted as a
+---block terminator. Quote-aware enough for this purpose.
+---@param line string
+---@return string
+local function strip_lua_comment(line)
+  local quote, i = nil, 1
+  while i <= #line do
+    local ch = line:sub(i, i)
+    if quote then
+      if ch == "\\" then
+        i = i + 1
+      elseif ch == quote then
+        quote = nil
+      end
+    elseif ch == '"' or ch == "'" then
+      quote = ch
+    elseif line:sub(i, i + 1) == "--" then
+      return line:sub(1, i - 1)
+    end
+    i = i + 1
+  end
+  return line
+end
 
 -- Keyword sets for the heuristic metrics. Approximate by construction: these
 -- match text, so a keyword inside a string or comment can be miscounted. Rules
@@ -339,7 +386,14 @@ local function heuristic_functions(lines, lang)
   local functions = {}
 
   for i, line in ipairs(lines) do
-    local indent, name = line:match(spec.pattern)
+    local indent, name
+    for _, pattern in ipairs(spec.patterns) do
+      indent, name = line:match(pattern)
+      if indent then
+        break
+      end
+    end
+
     if indent then
       local fn = {
         name = (name ~= "" and name) or string.format("<anonymous@%d>", i),
@@ -371,6 +425,25 @@ local function heuristic_functions(lines, lang)
             end
           end
         end
+      elseif spec.keywords then
+        -- Count block openers against `end`, which is how Lua nests.
+        local depth = 0
+        for j = i, #lines do
+          local text = strip_lua_comment(lines[j])
+
+          for _, keyword in ipairs(LUA_OPENERS) do
+            local _, n = text:gsub("%f[%w_]" .. keyword .. "%f[^%w_]", "")
+            depth = depth + n
+          end
+
+          local _, ends = text:gsub("%f[%w_]end%f[^%w_]", "")
+          depth = depth - ends
+
+          if j > i and depth <= 0 then
+            last = j
+            break
+          end
+        end
       else
         local depth = 0
         for j = i, #lines do
@@ -398,24 +471,31 @@ end
 
 ---Build (or fetch) the graph for a buffer.
 ---@param bufnr integer|nil
----@return table { functions, by_name, source, language }
-function M.build(bufnr)
+---@param opts table|nil { backend: "treesitter"|"heuristic" } to force a
+---  backend, which the parity test uses to compare the two on one fixture
+---@return table { functions, by_name, source, language, accurate }
+function M.build(bufnr, opts)
   bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
 
   if not vim.api.nvim_buf_is_valid(bufnr) then
     return { functions = {}, by_name = {}, source = "none", language = "unknown" }
   end
 
+  local forced = opts and opts.backend
   local tick = vim.api.nvim_buf_get_changedtick(bufnr)
   local cached = M._cache[bufnr]
-  if cached and cached.tick == tick then
+  if cached and cached.tick == tick and not forced then
     return cached.graph
   end
 
   local lang = vim.api.nvim_get_option_value("filetype", { buf = bufnr })
-  local functions, source = treesitter_functions(bufnr, lang), "treesitter"
+  local functions, source
 
-  if not functions then
+  if forced ~= "heuristic" then
+    functions, source = treesitter_functions(bufnr, lang), "treesitter"
+  end
+
+  if not functions and forced ~= "treesitter" then
     local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
     functions, source = heuristic_functions(lines, lang), "heuristic"
   end
@@ -453,7 +533,9 @@ function M.build(bufnr)
     accurate = source == "treesitter",
   }
 
-  M._cache[bufnr] = { tick = tick, graph = graph }
+  if not forced then
+    M._cache[bufnr] = { tick = tick, graph = graph }
+  end
   return graph
 end
 

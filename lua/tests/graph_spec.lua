@@ -107,6 +107,71 @@ describe("function graph", function()
     end)
   end)
 
+  it("both backends agree on a fixture where both work (ISS-026 AC)", function()
+    -- Lua has a bundled parser, so the same file can be analysed twice and the
+    -- heuristic checked against ground truth.
+    with_buffer(LUA_SAMPLE, "lua", function(bufnr)
+      local ts = graph.build(bufnr, { backend = "treesitter" })
+      local heur = graph.build(bufnr, { backend = "heuristic" })
+
+      expect.equal(ts.source, "treesitter")
+      expect.equal(heur.source, "heuristic")
+      expect.equal(#heur.functions, #ts.functions, "same number of functions")
+
+      for _, fn in ipairs(ts.functions) do
+        local other = heur.by_name[fn.name]
+        expect.truthy(other, "heuristic also found " .. fn.name)
+        expect.equal(other.start_lnum, fn.start_lnum, fn.name .. " start line")
+        expect.equal(other.params, fn.params, fn.name .. " parameter count")
+        -- End lines may differ by the closing delimiter; allow one line.
+        expect.truthy(
+          math.abs(other.end_lnum - fn.end_lnum) <= 1,
+          string.format("%s end line: treesitter %d vs heuristic %d", fn.name, fn.end_lnum, other.end_lnum)
+        )
+      end
+
+      -- Both must spot the nested loop, which is the performance signal.
+      expect.truthy(#ts.by_name["M.run"].nested_loops >= 1)
+      expect.truthy(#heur.by_name["M.run"].nested_loops >= 1)
+    end)
+  end)
+
+  it("finds functions in JavaScript and Go via the heuristic backend", function()
+    with_buffer(
+      {
+        "function handleRequest(req, res, next) {",
+        "  if (req) {",
+        "    return next();",
+        "  }",
+        "}",
+      },
+      "javascript",
+      function(bufnr)
+        local g = graph.build(bufnr, { backend = "heuristic" })
+        expect.equal(#g.functions, 1)
+        expect.equal(g.functions[1].name, "handleRequest")
+        expect.equal(g.functions[1].params, 3)
+      end
+    )
+
+    with_buffer(
+      {
+        "func Process(items []string, opts Options) error {",
+        "  for _, item := range items {",
+        "    _ = item",
+        "  }",
+        "  return nil",
+        "}",
+      },
+      "go",
+      function(bufnr)
+        local g = graph.build(bufnr, { backend = "heuristic" })
+        expect.equal(#g.functions, 1)
+        expect.equal(g.functions[1].name, "Process")
+      end
+    )
+  end)
+
   it("caches per changedtick", function()
     with_buffer(LUA_SAMPLE, "lua", function(bufnr)
       local first = graph.build(bufnr)
@@ -217,6 +282,35 @@ describe("structural rules", function()
       0,
       "raising the threshold silences it"
     )
+  end)
+
+  it("stays inside the per-rule time budget (ISS-027 AC)", function()
+    local lines = {}
+    for i = 1, 400 do
+      vim.list_extend(lines, {
+        string.format("local function f%d(a, b)", i),
+        "  for _, x in ipairs(a) do",
+        "    if x then",
+        "      return b",
+        "    end",
+        "  end",
+        "end",
+      })
+    end
+
+    config.setup({ filetypes = { "lua" } })
+    with_buffer(lines, "lua", function(bufnr)
+      local context = context_builder.capture(bufnr)
+      graph.build(bufnr) -- warm the cache, as a real cycle would
+
+      for _, rule in ipairs(structural.all) do
+        local started = vim.uv.hrtime()
+        rule.run(context)
+        local elapsed = (vim.uv.hrtime() - started) / 1e6
+        expect.truthy(elapsed < 5, string.format("%s took %.2fms on 2800 lines, budget 5ms", rule.id, elapsed))
+      end
+    end)
+    config.reset()
   end)
 
   it("reports nothing on clean code", function()

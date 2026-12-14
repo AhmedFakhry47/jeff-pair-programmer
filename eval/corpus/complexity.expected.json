@@ -1,0 +1,14 @@
+{
+  "language": "lua",
+  "expected": [
+    { "rule": "R012", "lnum": 4, "why": "M.classify nests 6 levels, limit 4" },
+    { "rule": "R013", "lnum": 8, "why": "while inside for inside if" },
+    { "rule": "R016", "lnum": 4, "why": "cyclomatic complexity 13, limit 10" }
+  ],
+  "false_positives": [
+    { "rule": "R012", "lnum": 28, "why": "M.simple has no nesting at all" },
+    { "rule": "R016", "lnum": 28, "why": "M.simple has complexity 1" },
+    { "rule": "R010", "lnum": 4, "why": "M.classify is ~24 lines, well under the 60-line limit" },
+    { "rule": "R015", "lnum": 4, "why": "M.classify is dotted, i.e. public API" }
+  ]
+}

@@ -1,67 +1,81 @@
 {
     "latency_ms": {
-        "p95": 3.26,
-        "p50": 0.55
+        "p50": 0.72,
+        "p95": 5.92
     },
-    "corpus_files": 6,
+    "totals": {
+        "fp": 0,
+        "fn": 0,
+        "forbidden": 0,
+        "tp": 14
+    },
     "precision": 1,
     "recall": 1,
     "f1": 1,
-    "totals": {
-        "forbidden": 0,
-        "fn": 0,
-        "tp": 11,
-        "fp": 0
-    },
+    "corpus_files": 7,
     "per_rule": {
-        "R015": {
-            "fn": 0,
-            "precision": 1,
-            "recall": 1,
-            "tp": 1,
-            "fp": 0
-        },
-        "R005": {
-            "fn": 0,
-            "precision": 1,
-            "recall": 1,
-            "tp": 2,
-            "fp": 0
-        },
-        "R004": {
-            "fn": 0,
-            "precision": 1,
-            "recall": 1,
-            "tp": 2,
-            "fp": 0
-        },
-        "R013": {
-            "fn": 0,
-            "precision": 1,
-            "recall": 1,
-            "tp": 1,
-            "fp": 0
-        },
         "R001": {
-            "fn": 0,
             "precision": 1,
-            "recall": 1,
-            "tp": 3,
-            "fp": 0
-        },
-        "R011": {
+            "fp": 0,
             "fn": 0,
-            "precision": 1,
             "recall": 1,
-            "tp": 1,
-            "fp": 0
+            "tp": 3
         },
         "R002": {
-            "fn": 0,
             "precision": 1,
+            "fp": 0,
+            "fn": 0,
             "recall": 1,
-            "tp": 1,
-            "fp": 0
+            "tp": 1
+        },
+        "R015": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 1
+        },
+        "R011": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 1
+        },
+        "R016": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 1
+        },
+        "R004": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 2
+        },
+        "R005": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 2
+        },
+        "R012": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 1
+        },
+        "R013": {
+            "precision": 1,
+            "fp": 0,
+            "fn": 0,
+            "recall": 1,
+            "tp": 2
         }
     }
 }

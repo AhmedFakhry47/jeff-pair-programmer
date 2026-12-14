@@ -144,6 +144,13 @@ function M.debug_info()
       attached = agent.is_attached(bufnr),
       suggestions = #require("pair.core.state_manager").get_suggestions(bufnr),
     },
+    graph = (function()
+      local ok, g = pcall(require("pair.core.graph").build, bufnr)
+      if not ok then
+        return { error = tostring(g) }
+      end
+      return { backend = g.source, accurate = g.accurate, functions = #g.functions }
+    end)(),
     statistics = require("pair.core.state_manager").get_statistics(),
     integrations = require("pair.integrations").available(),
     skills = require("pair.skills").list(),

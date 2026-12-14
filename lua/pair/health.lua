@@ -127,6 +127,24 @@ function M.check()
     ok_fn("registered: " .. table.concat(skills, ", "))
   end
 
+  -- Function graph ----------------------------------------------------------
+  start_fn("function graph")
+  if bufnr then
+    local ok, g = pcall(require("pair.core.graph").build, bufnr)
+    if not ok then
+      error_fn("graph construction failed: " .. tostring(g))
+    elseif g.source == "treesitter" then
+      ok_fn(string.format("treesitter backend, %d function(s) - accurate ranges", #g.functions))
+    elseif g.source == "heuristic" then
+      warn_fn(string.format("heuristic backend, %d function(s) - no parser for '%s'", #g.functions, g.language))
+      info_fn(string.format("for accurate structural rules: :TSInstall %s", g.language))
+    else
+      info_fn(string.format("no graph for filetype '%s' - structural rules will not fire", g.language))
+    end
+  else
+    info_fn("no file buffer open")
+  end
+
   -- Providers -------------------------------------------------------------
   start_fn("providers")
   for _, name in ipairs(cfg.providers or {}) do
