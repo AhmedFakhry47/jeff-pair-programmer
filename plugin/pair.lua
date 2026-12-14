@@ -37,6 +37,27 @@ command("PairStop", function()
   vim.notify("pair.nvim: stopped", vim.log.levels.INFO)
 end, { desc = "Stop the agent and remove all hooks" })
 
+command("PairChat", function(opts)
+  local chat = require("pair.chat")
+  chat.state.source_bufnr = vim.api.nvim_get_current_buf()
+  chat.open()
+  if opts.args and opts.args ~= "" then
+    chat.send(opts.args, vim.api.nvim_get_current_buf())
+  end
+end, { nargs = "*", desc = "Open the pair chat buffer, optionally with a question" })
+
+command("PairAsk", function(opts)
+  local chat = require("pair.chat")
+  local source = vim.api.nvim_get_current_buf()
+  local lines = vim.api.nvim_buf_get_lines(source, opts.line1 - 1, opts.line2, false)
+  chat.state.source_bufnr = source
+  chat.open()
+  chat.send(
+    string.format("About this selection:\n```\n%s\n```\n%s", table.concat(lines, "\n"), opts.args or ""),
+    source
+  )
+end, { range = true, nargs = "*", desc = "Ask about the selected lines" })
+
 command("PairDebug", function()
   local info = require("pair").debug_info()
   vim.notify(vim.inspect(info), vim.log.levels.INFO)

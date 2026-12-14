@@ -83,6 +83,17 @@ return {
     allow_remote = false,
   },
 
+  -- Conversation (ISS-024). Uses the local_llm endpoint and inherits its
+  -- privacy restrictions; `model` defaults to local_llm.model.
+  chat = {
+    model = nil,
+    width = 0.4,
+    temperature = 0.3, -- a little more latitude than completion
+    max_tokens = 512,
+    max_history_tokens = 3072,
+    timeout_ms = 60000, -- a long answer legitimately takes many seconds
+  },
+
   -- UI -----------------------------------------------------------------
   ui = {
     position = "right", -- "left" | "right"

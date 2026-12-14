@@ -9,7 +9,7 @@ in a dedicated floating panel plus `vim.diagnostic` entries.
 > anywhere unless you enable it — see [Privacy](#privacy).
 
 ```
-make test     # 148 assertions, inside a real Neovim
+make test     # 162 assertions, inside a real Neovim
 make smoke    # loads as a user would; fails on ANY error output
 make eval     # suggestion quality vs a labelled corpus; fails on regression
 make check    # lint + format + test + smoke + eval
@@ -73,6 +73,8 @@ jumps to the line instead - the panel footer says which.
 | `:PairToggle` | Toggle the suggestion panel |
 | `:PairExplain` | Print full detail for the selected suggestion |
 | `:PairPause` / `:PairResume` | Pause / resume suggestions for the session |
+| `:PairChat [question]` | Open the chat buffer, optionally with a question |
+| `:PairAsk {question}` | Ask about the selected lines (visual mode) |
 | `:PairSkill {name}` | Run a skill (`code-review`, `code-gen`, `linter`) |
 | `:PairStop` | Remove all hooks and tear the agent down |
 | `:PairDebug` | Dump plugin state for bug reports |
@@ -208,6 +210,30 @@ token, so leave them alone unless you want multi-line output.
 
 Nothing about this is required: with `providers = { "rules" }` the plugin
 performs no network I/O at all.
+
+## Conversation
+
+With the local model enabled you can also talk to it:
+
+```vim
+:PairChat                        " open the chat buffer
+:PairChat why is this slow?      " open and ask immediately
+:'<,'>PairAsk explain this       " ask about a visual selection
+```
+
+Inside the chat buffer: `<CR>` sends, `<C-c>` cancels a streaming answer,
+`<C-l>` clears the conversation, `q` closes. Answers stream in as they are
+generated. `<leader>ax` on a selected suggestion opens a conversation about
+that specific finding.
+
+The first message carries the code around your cursor, and prior turns are
+retained so follow-ups work. History is trimmed oldest-first at
+`chat.max_history_tokens` so the context window cannot overflow.
+
+**Honest scope:** this is question-answering with code context. A 3B local model
+will not propose architectures or remember decisions across sessions. It is
+useful for "why is this flagged?", "what does this regex do?", "is there a
+simpler way to write this?".
 
 ## LSP integration
 

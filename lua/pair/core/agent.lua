@@ -355,11 +355,17 @@ function M.ignore_all()
   vim.notify("pair.nvim: suggestions paused (:PairResume to re-enable)", vim.log.levels.INFO)
 end
 
----Full detail for the selected suggestion.
+---Full detail for the selected suggestion. With the model enabled this opens
+---a conversation about it instead of printing a canned string (ISS-024).
 function M.explain()
   local s = ui.current_suggestion()
   if not s then
     vim.notify("pair.nvim: no suggestion selected", vim.log.levels.INFO)
+    return
+  end
+
+  if require("pair.providers.chat").available() then
+    require("pair.chat").ask_about_suggestion(s)
     return
   end
   vim.notify(
@@ -463,6 +469,7 @@ function M.stop()
     M._augroup = nil
   end
   ui.dispose()
+  require("pair.chat").dispose()
   M._running = false
 end
 

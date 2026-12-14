@@ -36,6 +36,7 @@ local LAZY = {
   integrations = "pair.integrations",
   skills = "pair.skills",
   providers = "pair.providers",
+  chat = "pair.chat",
   state = "pair.core.state_manager",
 }
 
