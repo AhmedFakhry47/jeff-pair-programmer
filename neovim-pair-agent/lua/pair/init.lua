@@ -36,7 +36,6 @@ local LAZY = {
   integrations = "pair.integrations",
   skills = "pair.skills",
   state = "pair.core.state_manager",
-  telemetry = "pair.core.telemetry",
 }
 
 ---Configure and start the agent. Idempotent: calling twice re-applies options

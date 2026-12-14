@@ -40,7 +40,6 @@ function M.load_default()
       started_at = os.time(),
       started_mono_ms = now_ms(),
     },
-    preferences = {},
     buffers = {},
     actions = {},
     statistics = {
@@ -168,19 +167,6 @@ function M.get_statistics()
   local reviewed = stats.accepted + stats.rejected
   stats.acceptance_rate = reviewed > 0 and (stats.accepted / reviewed) or 0
   return stats
-end
-
----Actually persist the value (the old version assigned the key to itself).
----@param key string
----@param value any
-function M.update_preferences(key, value)
-  M.get_state().preferences[key] = value
-end
-
----@param key string
----@return any
-function M.get_preference(key)
-  return M.get_state().preferences[key]
 end
 
 ---Drop per-buffer state so long sessions do not grow unbounded.

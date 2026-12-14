@@ -1,14 +1,10 @@
 name: neovim-pair-agent
 
+# The plugin is now the entire repository, so there is no path filter: every
+# push and PR runs the full suite.
 on:
   push:
-    paths:
-      - "neovim-pair-agent/**"
-      - ".github/workflows/neovim-pair-agent.yml"
   pull_request:
-    paths:
-      - "neovim-pair-agent/**"
-      - ".github/workflows/neovim-pair-agent.yml"
   workflow_dispatch:
 
 defaults:

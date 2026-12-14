@@ -122,11 +122,7 @@ function M.check()
 
   -- Privacy ---------------------------------------------------------------
   start_fn("privacy")
-  if require("pair.core.telemetry").is_enabled() then
-    info_fn("telemetry is enabled (events are buffered in memory only; no network transport exists)")
-  else
-    ok_fn("telemetry disabled - nothing leaves this machine")
-  end
+  ok_fn("no telemetry and no network code - nothing leaves this machine")
 end
 
 return M

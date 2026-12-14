@@ -141,8 +141,10 @@ require("pair").setup({
 })
 ```
 
-Every option is documented inline in
-[`lua/pair/config/default.lua`](./lua/pair/config/default.lua), and validated in
+Every option listed is read by the code and covered by a test; options that did
+nothing were removed rather than documented as "reserved for future use". The
+full set is documented inline in
+[`lua/pair/config/default.lua`](./lua/pair/config/default.lua) and validated in
 [`lua/pair/config/init.lua`](./lua/pair/config/init.lua).
 
 ## LSP integration
@@ -184,7 +186,6 @@ lua/pair/
     rules.lua                 the analysis rules (pure functions)
     recommendation_generator.lua  filter -> rank -> dedupe -> truncate -> format
     state_manager.lua         session + per-buffer state, statistics
-    telemetry.lua             opt-in, in-memory only, no transport
   ui/rendering_engine.lua     scratch-buffer float panel
   integrations/lsp.lua        LspAttach hooks, diagnostic merging
   skills/                     code_review, code_gen, linter
@@ -198,8 +199,12 @@ with LuaCATS types and covered by `make test`.
 
 ## Privacy
 
-No network transport exists anywhere in this plugin. Telemetry is disabled by
-default and, even when enabled, only buffers events in memory for `:PairDebug`.
+**There is no telemetry and no network code in this plugin at all** — not
+disabled-by-default, simply absent. Nothing you type is transmitted, logged to
+disk, or sent anywhere. All analysis happens in-process.
+
+Verify it yourself: `grep -rn "http\|curl\|socket\|request" lua/` returns
+nothing.
 
 ## License
 

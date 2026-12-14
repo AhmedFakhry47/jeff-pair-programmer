@@ -120,60 +120,6 @@ function M.suppress_overlapping(bufnr, suggestions)
   return out
 end
 
----Merged view: LSP diagnostics first, then non-overlapping pair suggestions.
----@param bufnr integer|nil
----@return table[]
-function M.merge_diagnostics(bufnr)
-  bufnr = bufnr or vim.api.nvim_get_current_buf()
-  local merged = {}
-
-  for _, diag in ipairs(M.get_lsp_diagnostics(bufnr)) do
-    table.insert(merged, diag)
-  end
-
-  local pair_ns = require("pair.core.agent").diagnostic_namespace
-  for _, diag in ipairs(vim.diagnostic.get(bufnr, { namespace = pair_ns })) do
-    local covered = false
-    for _, lsp_diag in ipairs(merged) do
-      if M.diagnostics_overlap(lsp_diag, diag) then
-        covered = true
-        break
-      end
-    end
-    if not covered then
-      table.insert(merged, diag)
-    end
-  end
-
-  return merged
-end
-
----@param client table|nil
----@param capability string
----@return boolean
-function M.has_capability(client, capability)
-  if not client or not client.server_capabilities then
-    return false
-  end
-  return client.server_capabilities[capability] ~= nil
-end
-
----Notify every attached server. `vim.lsp.notify` never existed.
----@param method string
----@param params table|nil
-function M.send_notification(method, params)
-  for _, client in ipairs(M.get_clients()) do
-    if type(client.notify) == "function" then
-      -- 0.11+ uses `client:notify(method, params)`; older versions used the
-      -- plain-function form `client.notify(method, params)`. Try both.
-      local ok = pcall(client.notify, client, method, params)
-      if not ok then
-        pcall(client.notify, method, params)
-      end
-    end
-  end
-end
-
 function M.teardown()
   if M._augroup then
     pcall(vim.api.nvim_del_augroup_by_id, M._augroup)

@@ -7,7 +7,6 @@ return {
   enabled = true,
   auto_trigger = true,
   delay_ms = 300,
-  minimum_trigger = 3,
 
   -- Filetypes the agent attaches to. Strings, not identifiers.
   filetypes = {
@@ -87,12 +86,4 @@ return {
     publish_diagnostics = true,
     suppress_overlapping = true,
   },
-
-  -- Telemetry (inert: no network transport is implemented) --------------
-  telemetry = {
-    enabled = false,
-  },
-
-  -- Diagnostics for the plugin itself (vim.log.levels.WARN).
-  log_level = 3,
 }

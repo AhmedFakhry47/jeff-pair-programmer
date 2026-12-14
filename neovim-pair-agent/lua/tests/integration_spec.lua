@@ -149,6 +149,49 @@ describe("integration", function()
     end)
   end)
 
+  describe("lsp diagnostic suppression", function()
+    it("hides suggestions on lines a language server already flagged", function()
+      pair.setup({ filetypes = { "javascript" }, ui = { auto_open = false } })
+      local bufnr = t.make_buffer({ "console.log(1);", "console.log(2);" }, "javascript")
+
+      expect.equal(#pair.analyze(bufnr), 2, "baseline: both lines flagged")
+
+      -- Simulate a language server reporting a problem on line 1 (0-indexed).
+      local foreign_ns = vim.api.nvim_create_namespace("fake_lsp")
+      vim.diagnostic.set(foreign_ns, bufnr, {
+        { lnum = 0, col = 0, severity = vim.diagnostic.severity.ERROR, message = "from lsp", source = "tsserver" },
+      })
+
+      local suggestions = pair.analyze(bufnr)
+      expect.equal(#suggestions, 1, "the covered line is suppressed")
+      expect.equal(suggestions[1].lnum, 2, "the remaining suggestion is the uncovered line")
+
+      vim.diagnostic.reset(foreign_ns, bufnr)
+      pair.detach(bufnr)
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end)
+
+    it("keeps overlapping suggestions when suppression is disabled", function()
+      pair.setup({
+        filetypes = { "javascript" },
+        ui = { auto_open = false },
+        lsp = { suppress_overlapping = false },
+      })
+      local bufnr = t.make_buffer({ "console.log(1);", "console.log(2);" }, "javascript")
+
+      local foreign_ns = vim.api.nvim_create_namespace("fake_lsp2")
+      vim.diagnostic.set(foreign_ns, bufnr, {
+        { lnum = 0, col = 0, severity = vim.diagnostic.severity.ERROR, message = "from lsp", source = "tsserver" },
+      })
+
+      expect.equal(#pair.analyze(bufnr), 2, "nothing suppressed when the option is off")
+
+      vim.diagnostic.reset(foreign_ns, bufnr)
+      pair.detach(bufnr)
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end)
+  end)
+
   describe("debounced analysis", function()
     it("runs after the delay when text changes", function()
       pair.setup({ filetypes = { "javascript" }, delay_ms = 20, ui = { auto_open = false } })

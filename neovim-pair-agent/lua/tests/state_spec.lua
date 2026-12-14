@@ -63,12 +63,6 @@ describe("state_manager", function()
     expect.equal(last.lnum, 9)
   end)
 
-  it("persists preferences (the old version assigned the key to itself)", function()
-    state.initialize()
-    state.update_preferences("theme", "dark")
-    expect.equal(state.get_preference("theme"), "dark")
-  end)
-
   it("pauses and resumes", function()
     state.initialize()
     expect.falsy(state.is_ignoring())

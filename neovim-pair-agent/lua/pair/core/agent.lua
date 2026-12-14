@@ -100,7 +100,10 @@ function M.analyze(bufnr)
 
   local ok, result = pcall(function()
     local context = context_builder.capture(bufnr)
-    return generator.generate(context)
+    local suggestions = generator.generate(context)
+    -- Hide suggestions on lines a language server already reported, so the
+    -- user does not read the same problem twice.
+    return require("pair.integrations.lsp").suppress_overlapping(bufnr, suggestions)
   end)
 
   if not ok then

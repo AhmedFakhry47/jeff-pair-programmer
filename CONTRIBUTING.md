@@ -4,8 +4,11 @@
 
 | Path | What it is | State |
 |------|------------|-------|
-| `neovim-pair-agent/` | Lua Neovim plugin — the working product | ✅ tested, runs |
-| `src/`, `tests/` | JavaScript scaffolding | ❌ does not run (ISS-008, ISS-011) |
+| `neovim-pair-agent/` | Lua Neovim plugin — the only product | ✅ tested, runs |
+
+The JavaScript workspace that used to sit alongside it was deleted: it had no
+consumer and none of its commands worked (ISS-011, Option A). Recover it from
+git history if ever needed.
 
 > **Docs are not in this repository.** PRDs, issue tickets and agent tooling
 > live in `docs/` and `.pi/`, which are gitignored — this repo tracks source
@@ -14,14 +17,15 @@
 
 ## Requirements
 
-- **Neovim 0.9+** (0.12 recommended) — required for the plugin
-- **Node 18+** — only for the JS workspace, which is currently broken
+- **Neovim 0.9+** (0.12 recommended)
 - Optional: `luacheck`, `stylua` (the Makefile skips them when absent)
 
 ```bash
 brew install neovim stylua
 brew install luarocks && luarocks install luacheck
 ```
+
+No Node, no npm, no package manager of any kind.
 
 ## Working on the plugin
 
@@ -56,9 +60,12 @@ mock to keep in sync (decision AD-3).
   table. **Never use `self` in a function defined with `.`** — that single
   mistake accounted for defects D-23 … D-27. Only lifecycle objects (Debouncer)
   use metatables and colon-calls.
-- **No silent stubs.** A public function is either implemented or absent. Do not
-  add `return {}` placeholders — that was the repository's original failure mode
-  (ISS-006: five analyzer functions that all returned `{}`).
+- **No silent stubs, and no unwired code.** A public function is either
+  implemented *and called* or absent. This covers three failure modes already
+  found here: analyzers that returned `{}` (ISS-006), an entire telemetry module
+  with zero call sites, and a config option (`lsp.suppress_overlapping`)
+  documented as on-by-default that nothing ever read. If you add an option, add
+  the code path that reads it and a test that proves it changes behaviour.
 - **Never write into the user's buffer.** UI renders into its own scratch buffer
   from `nvim_create_buf(false, true)`. A regression test enforces this
   (ISS-005: the original code opened a float over buffer `0`).
