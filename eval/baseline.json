@@ -1,46 +1,67 @@
 {
-    "totals": {
-        "fn": 0,
-        "tp": 8,
-        "fp": 0,
-        "forbidden": 0
-    },
-    "per_rule": {
-        "R005": {
-            "tp": 2,
-            "fp": 0,
-            "precision": 1,
-            "recall": 1,
-            "fn": 0
-        },
-        "R002": {
-            "tp": 1,
-            "fp": 0,
-            "precision": 1,
-            "recall": 1,
-            "fn": 0
-        },
-        "R004": {
-            "tp": 2,
-            "fp": 0,
-            "precision": 1,
-            "recall": 1,
-            "fn": 0
-        },
-        "R001": {
-            "tp": 3,
-            "fp": 0,
-            "precision": 1,
-            "recall": 1,
-            "fn": 0
-        }
-    },
     "latency_ms": {
-        "p50": 0.43,
-        "p95": 2.63
+        "p95": 3.26,
+        "p50": 0.55
     },
-    "corpus_files": 5,
+    "corpus_files": 6,
     "precision": 1,
     "recall": 1,
-    "f1": 1
+    "f1": 1,
+    "totals": {
+        "forbidden": 0,
+        "fn": 0,
+        "tp": 11,
+        "fp": 0
+    },
+    "per_rule": {
+        "R015": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 1,
+            "fp": 0
+        },
+        "R005": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 2,
+            "fp": 0
+        },
+        "R004": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 2,
+            "fp": 0
+        },
+        "R013": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 1,
+            "fp": 0
+        },
+        "R001": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 3,
+            "fp": 0
+        },
+        "R011": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 1,
+            "fp": 0
+        },
+        "R002": {
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "tp": 1,
+            "fp": 0
+        }
+    }
 }

@@ -1,0 +1,14 @@
+{
+  "language": "lua",
+  "expected": [
+    { "rule": "R011", "lnum": 12, "why": "M.process takes 6 parameters, limit 5" },
+    { "rule": "R013", "lnum": 15, "why": "a loop nested inside another loop" },
+    { "rule": "R015", "lnum": 2, "why": "unused_helper is file-private and never called" }
+  ],
+  "false_positives": [
+    { "rule": "R015", "lnum": 6, "why": "used_helper IS called by M.process" },
+    { "rule": "R015", "lnum": 12, "why": "M.process is dotted, i.e. public API, not dead code" },
+    { "rule": "R010", "lnum": 12, "why": "11 lines is well under the 60-line limit" },
+    { "rule": "R014", "lnum": 17, "why": "used_helper() in a loop is not an expensive call" }
+  ]
+}

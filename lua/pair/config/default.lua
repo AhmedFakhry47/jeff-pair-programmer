@@ -43,6 +43,16 @@ return {
     },
   },
 
+  -- Structural rules (ISS-027). Each reports the measurement, so these are
+  -- thresholds for *reporting*, not claims about what is correct.
+  structural = {
+    enabled = true,
+    max_function_lines = 60,
+    max_params = 5,
+    max_depth = 4,
+    max_complexity = 10,
+  },
+
   -- Suggestions --------------------------------------------------------
   suggestions = {
     max_count = 5,
@@ -54,8 +64,9 @@ return {
       performance = 3,
       best_practices = 4,
       style = 5,
+      completion = 6,
     },
-    -- Rule ids may be disabled individually.
+    -- Rule ids may be disabled individually, e.g. { "R010", "R015" }.
     disabled_rules = {},
   },
 

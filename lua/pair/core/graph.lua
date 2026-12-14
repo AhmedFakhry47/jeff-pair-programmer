@@ -1,0 +1,480 @@
+-- Function graph (ISS-026).
+--
+-- Per-file structure that line-local rules cannot see: where each function
+-- starts and ends, how many parameters it takes, how deeply it nests, what it
+-- calls, and what calls it.
+--
+-- Two backends behind one interface:
+--   * treesitter - accurate, used when a parser for the language exists
+--   * heuristic  - braces for C-like languages, indentation for Python
+--
+-- The fallback exists because parsers are frequently absent: a stock Neovim
+-- ships only c, lua, markdown, query, vim and vimdoc, so Python and JavaScript
+-- need `:TSInstall`. Requiring a parser would mean doing nothing for most
+-- users, so the graph degrades in accuracy rather than disappearing.
+
+local M = {}
+
+M._cache = {}
+
+-- Node types that are a function, per grammar.
+local FUNCTION_NODES = {
+  python = { function_definition = true },
+  lua = { function_declaration = true, function_definition = true },
+  javascript = {
+    function_declaration = true,
+    method_definition = true,
+    arrow_function = true,
+    function_expression = true,
+  },
+  typescript = {
+    function_declaration = true,
+    method_definition = true,
+    arrow_function = true,
+    function_expression = true,
+  },
+  go = { function_declaration = true, method_declaration = true },
+  rust = { function_item = true },
+  java = { method_declaration = true, constructor_declaration = true },
+  ruby = { method = true, singleton_method = true },
+}
+
+-- Node types that introduce a loop, used for the performance rules.
+-- Loop *statements* only. Clause nodes such as Lua's for_generic_clause and
+-- Go's range_clause are children of the statement, so counting both would
+-- double the measured nesting depth.
+local LOOP_NODES = {
+  for_statement = true,
+  while_statement = true,
+  for_in_statement = true,
+  for_of_statement = true,
+  repeat_statement = true,
+}
+
+-- Node types that branch, for cyclomatic complexity.
+local BRANCH_NODES = {
+  if_statement = true,
+  elif_clause = true,
+  else_clause = true,
+  case_clause = true,
+  when_clause = true,
+  conditional_expression = true,
+  ternary_expression = true,
+  catch_clause = true,
+  except_clause = true,
+  switch_statement = true,
+  and_operator = true,
+  or_operator = true,
+}
+
+---@param lang string
+---@return table|nil
+local function function_nodes_for(lang)
+  if not lang then
+    return nil
+  end
+  return FUNCTION_NODES[lang] or FUNCTION_NODES[lang:gsub("react$", "")]
+end
+
+-- Treesitter backend ---------------------------------------------------
+
+---@param bufnr integer
+---@param lang string
+---@return table|nil parser
+local function parser_for(bufnr, lang)
+  local ok, parser = pcall(vim.treesitter.get_parser, bufnr, lang)
+  if ok and parser then
+    return parser
+  end
+  return nil
+end
+
+---Name of a function node, best effort across grammars.
+---@param node userdata
+---@param bufnr integer
+---@return string
+local function node_name(node, bufnr)
+  for _, field in ipairs({ "name", "declarator" }) do
+    local named = node:field(field)[1]
+    if named then
+      local ok, text = pcall(vim.treesitter.get_node_text, named, bufnr)
+      if ok and text and text ~= "" then
+        return (text:gsub("%s+", " "))
+      end
+    end
+  end
+
+  -- Anonymous functions are identified by position instead.
+  local srow = node:range()
+  return string.format("<anonymous@%d>", srow + 1)
+end
+
+---@param node userdata
+---@return integer
+local function count_params(node)
+  local params = node:field("parameters")[1] or node:field("parameter_list")[1]
+  if not params then
+    return 0
+  end
+
+  local n = 0
+  for child in params:iter_children() do
+    if child:named() and child:type() ~= "comment" then
+      n = n + 1
+    end
+  end
+  return n
+end
+
+---Walk a subtree collecting depth, loops, branches and calls.
+---@param node userdata
+---@param bufnr integer
+---@param fn table accumulator
+local function walk(node, bufnr, fn, depth, loop_depth)
+  for child in node:iter_children() do
+    if child:named() then
+      local ctype = child:type()
+      local next_depth = depth
+      local next_loop = loop_depth
+
+      if LOOP_NODES[ctype] then
+        next_depth = depth + 1
+        next_loop = loop_depth + 1
+        if next_loop >= 2 then
+          local srow = child:range()
+          table.insert(fn.nested_loops, srow + 1)
+        end
+      elseif BRANCH_NODES[ctype] then
+        next_depth = depth + 1
+        fn.branches = fn.branches + 1
+      end
+
+      fn.max_depth = math.max(fn.max_depth, next_depth)
+
+      if ctype == "call" or ctype == "call_expression" or ctype == "function_call" or ctype == "method_invocation" then
+        local target = child:field("function")[1] or child:field("name")[1]
+        if target then
+          local ok, text = pcall(vim.treesitter.get_node_text, target, bufnr)
+          if ok and text then
+            table.insert(fn.calls, (text:gsub("%s+", "")))
+            if loop_depth > 0 then
+              local srow = child:range()
+              table.insert(fn.calls_in_loop, { name = (text:gsub("%s+", "")), lnum = srow + 1 })
+            end
+          end
+        end
+      end
+
+      walk(child, bufnr, fn, next_depth, next_loop)
+    end
+  end
+end
+
+---@param bufnr integer
+---@param lang string
+---@return table[]|nil
+local function treesitter_functions(bufnr, lang)
+  local types = function_nodes_for(lang)
+  if not types then
+    return nil
+  end
+
+  local parser = parser_for(bufnr, lang)
+  if not parser then
+    return nil
+  end
+
+  local ok, trees = pcall(parser.parse, parser)
+  if not ok or not trees or not trees[1] then
+    return nil
+  end
+
+  local functions = {}
+
+  local function visit(node)
+    if types[node:type()] then
+      local srow, _, erow, _ = node:range()
+      local fn = {
+        name = node_name(node, bufnr),
+        start_lnum = srow + 1,
+        end_lnum = erow + 1,
+        line_count = erow - srow + 1,
+        params = count_params(node),
+        max_depth = 0,
+        branches = 0,
+        calls = {},
+        calls_in_loop = {},
+        nested_loops = {},
+      }
+      walk(node, bufnr, fn, 0, 0)
+      table.insert(functions, fn)
+    end
+
+    for child in node:iter_children() do
+      if child:named() then
+        visit(child)
+      end
+    end
+  end
+
+  visit(trees[1]:root())
+  return functions
+end
+
+-- Heuristic backend ----------------------------------------------------
+
+local HEURISTIC = {
+  python = { pattern = "^(%s*)def%s+([%w_]+)%s*%(", indent = true },
+  ruby = { pattern = "^(%s*)def%s+([%w_%.]+)", indent = true },
+  lua = { pattern = "^(%s*)[%w_%.:]*%s*function%s*([%w_%.:]*)%s*%(", braces = "end" },
+  javascript = { pattern = "^(%s*)[%w_%s%.]-function%s+([%w_]*)%s*%(", braces = "{}" },
+  typescript = { pattern = "^(%s*)[%w_%s%.]-function%s+([%w_]*)%s*%(", braces = "{}" },
+  go = { pattern = "^(%s*)func%s+%(?[%w_%s%*]*%)?%s*([%w_]*)%s*%(", braces = "{}" },
+}
+
+-- Keyword sets for the heuristic metrics. Approximate by construction: these
+-- match text, so a keyword inside a string or comment can be miscounted. Rules
+-- that cannot tolerate that should check `graph.accurate`.
+local LOOP_KEYWORDS = { "^%s*for%s", "^%s*while%s", "^%s*for%(", "^%s*while%(", "^%s*do%s*$", "%.forEach%s*%(" }
+local BRANCH_KEYWORDS = {
+  "^%s*if%s",
+  "^%s*if%(",
+  "^%s*elif%s",
+  "^%s*else%s*if",
+  "^%s*elsif%s",
+  "^%s*case%s",
+  "^%s*when%s",
+  "^%s*catch%s",
+  "^%s*except%s",
+  "%?%s*[^%s]",
+}
+
+---Nesting, loops, branches and calls from indentation and keywords, for use
+---when no parser is available.
+---@param lines string[]
+---@param fn table
+---@param base_indent integer
+local function heuristic_metrics(lines, fn, base_indent)
+  local unit = nil -- inferred indentation step
+  local loop_stack = {}
+
+  for i = fn.start_lnum + 1, math.min(fn.end_lnum, #lines) do
+    local line = lines[i]
+    if line:match("%S") then
+      local indent = #(line:match("^(%s*)") or "")
+      local relative = math.max(0, indent - base_indent)
+
+      if unit == nil and relative > 0 then
+        unit = relative
+      end
+      local level = unit and unit > 0 and math.floor(relative / unit) or 0
+      fn.max_depth = math.max(fn.max_depth, level)
+
+      -- Pop loops we have dedented out of.
+      while #loop_stack > 0 and indent <= loop_stack[#loop_stack] do
+        table.remove(loop_stack)
+      end
+
+      for _, pattern in ipairs(LOOP_KEYWORDS) do
+        if line:match(pattern) then
+          if #loop_stack >= 1 then
+            table.insert(fn.nested_loops, i)
+          end
+          table.insert(loop_stack, indent)
+          break
+        end
+      end
+
+      for _, pattern in ipairs(BRANCH_KEYWORDS) do
+        if line:match(pattern) then
+          fn.branches = fn.branches + 1
+          break
+        end
+      end
+
+      -- Calls: name( that is not a keyword and not a definition.
+      if not line:match("^%s*def%s") and not line:match("function%s") then
+        for name in line:gmatch("([%w_][%w_%.]*)%s*%(") do
+          local bare = name:match("([%w_]+)$") or name
+          if
+            not vim.tbl_contains({
+              "if",
+              "for",
+              "while",
+              "switch",
+              "catch",
+              "return",
+              "print",
+              "def",
+              "function",
+              "elif",
+              "and",
+              "or",
+              "not",
+            }, bare)
+          then
+            table.insert(fn.calls, bare)
+            if #loop_stack > 0 then
+              -- Full dotted name: R014 distinguishes requests.get from dict.get.
+              table.insert(fn.calls_in_loop, { name = name, lnum = i })
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+---Find function ranges without a parser. Less accurate by construction, and
+---labelled as such so rules needing precision can decline.
+---@param lines string[]
+---@param lang string
+---@return table[]|nil
+local function heuristic_functions(lines, lang)
+  local spec = HEURISTIC[lang] or HEURISTIC[(lang or ""):gsub("react$", "")]
+  if not spec then
+    return nil
+  end
+
+  local functions = {}
+
+  for i, line in ipairs(lines) do
+    local indent, name = line:match(spec.pattern)
+    if indent then
+      local fn = {
+        name = (name ~= "" and name) or string.format("<anonymous@%d>", i),
+        start_lnum = i,
+        params = select(2, (line:match("%((.-)%)") or ""):gsub("[^,]+", "")) + ((line:match("%(%s*%)") and -0) or 0),
+        max_depth = 0,
+        branches = 0,
+        calls = {},
+        calls_in_loop = {},
+        nested_loops = {},
+      }
+
+      -- An empty parameter list counts as zero.
+      if line:match("%(%s*%)") then
+        fn.params = 0
+      end
+
+      -- End of the function: the next line at the same or lower indentation
+      -- that is not blank (Python), or brace balance returning to zero.
+      local last = #lines
+      if spec.indent then
+        for j = i + 1, #lines do
+          local text = lines[j]
+          if text:match("%S") then
+            local this_indent = text:match("^(%s*)")
+            if #this_indent <= #indent then
+              last = j - 1
+              break
+            end
+          end
+        end
+      else
+        local depth = 0
+        for j = i, #lines do
+          local _, opens = lines[j]:gsub("{", "")
+          local _, closes = lines[j]:gsub("}", "")
+          depth = depth + opens - closes
+          if j > i and depth <= 0 then
+            last = j
+            break
+          end
+        end
+      end
+
+      fn.end_lnum = last
+      fn.line_count = last - i + 1
+      heuristic_metrics(lines, fn, #indent)
+      table.insert(functions, fn)
+    end
+  end
+
+  return functions
+end
+
+-- Public interface -----------------------------------------------------
+
+---Build (or fetch) the graph for a buffer.
+---@param bufnr integer|nil
+---@return table { functions, by_name, source, language }
+function M.build(bufnr)
+  bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
+
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return { functions = {}, by_name = {}, source = "none", language = "unknown" }
+  end
+
+  local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+  local cached = M._cache[bufnr]
+  if cached and cached.tick == tick then
+    return cached.graph
+  end
+
+  local lang = vim.api.nvim_get_option_value("filetype", { buf = bufnr })
+  local functions, source = treesitter_functions(bufnr, lang), "treesitter"
+
+  if not functions then
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    functions, source = heuristic_functions(lines, lang), "heuristic"
+  end
+
+  if not functions then
+    functions, source = {}, "none"
+  end
+
+  table.sort(functions, function(a, b)
+    return a.start_lnum < b.start_lnum
+  end)
+
+  local by_name = {}
+  for _, fn in ipairs(functions) do
+    by_name[fn.name] = fn
+    fn.called_by = {}
+  end
+
+  -- Invert the call edges, keeping only in-file targets.
+  for _, fn in ipairs(functions) do
+    for _, callee in ipairs(fn.calls) do
+      local target = by_name[callee] or by_name[(callee:match("([%w_]+)$") or "")]
+      if target and target ~= fn then
+        table.insert(target.called_by, fn.name)
+      end
+    end
+  end
+
+  local graph = {
+    functions = functions,
+    by_name = by_name,
+    source = source,
+    language = lang,
+    -- Rules that need precise ranges should check this.
+    accurate = source == "treesitter",
+  }
+
+  M._cache[bufnr] = { tick = tick, graph = graph }
+  return graph
+end
+
+---@param bufnr integer
+function M.forget(bufnr)
+  M._cache[bufnr] = nil
+end
+
+---Human-readable summary for prompts and :PairDebug.
+---@param graph table
+---@return string
+function M.summarise(graph)
+  if #graph.functions == 0 then
+    return ""
+  end
+
+  local parts = {}
+  for _, fn in ipairs(graph.functions) do
+    table.insert(parts, string.format("%s(%d params, lines %d-%d)", fn.name, fn.params, fn.start_lnum, fn.end_lnum))
+  end
+  return table.concat(parts, ", ")
+end
+
+return M

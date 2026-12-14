@@ -6,6 +6,7 @@
 
 local config = require("pair.config")
 local rules = require("pair.core.rules")
+local structural = require("pair.core.structural_rules")
 
 local M = {}
 
@@ -27,7 +28,15 @@ function M.generate(context, callback)
   local cfg = config.get()
   local out = {}
 
-  for _, rule in ipairs(rules.all) do
+  -- Line rules plus, when enabled, the graph-derived structural rules.
+  local all = vim.deepcopy(rules.all)
+  if cfg.structural.enabled then
+    for _, rule in ipairs(structural.all) do
+      table.insert(all, rule)
+    end
+  end
+
+  for _, rule in ipairs(all) do
     if not cfg._disabled_rules[rule.id] then
       local ok, result = pcall(rule.run, context)
       if ok then

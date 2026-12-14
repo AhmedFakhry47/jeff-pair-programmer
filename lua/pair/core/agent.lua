@@ -286,6 +286,7 @@ function M.detach(bufnr)
   M._attached[bufnr] = nil
   state.cleanup_buffer(bufnr)
   context_builder.forget(bufnr)
+  require("pair.core.graph").forget(bufnr)
   if vim.api.nvim_buf_is_valid(bufnr) then
     vim.diagnostic.reset(DIAG_NS, bufnr)
   end

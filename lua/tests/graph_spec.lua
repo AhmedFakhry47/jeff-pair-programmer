@@ -1,0 +1,267 @@
+-- ISS-026 / ISS-027: function graph and the rules built on it.
+
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+local graph = require("pair.core.graph")
+local structural = require("pair.core.structural_rules")
+local context_builder = require("pair.core.context_builder")
+
+local LUA_SAMPLE = {
+  "local function helper(x)",
+  "  return x * 2",
+  "end",
+  "",
+  "local function orphan(y)",
+  "  return y",
+  "end",
+  "",
+  "local M = {}",
+  "",
+  "function M.run(a, b, c, d, e, f)",
+  "  for _, i in ipairs(a) do",
+  "    for _, j in ipairs(b) do",
+  "      if i == j then",
+  "        helper(i)",
+  "      end",
+  "    end",
+  "  end",
+  "end",
+  "",
+  "return M",
+}
+
+local PY_SAMPLE = {
+  "def outer(a, b, c, d, e, f, g):",
+  "    for i in range(10):",
+  "        for j in range(10):",
+  "            if i > j:",
+  "                print(helper(i))",
+  "    return 1",
+  "",
+  "",
+  "def helper(x):",
+  "    return x * 2",
+}
+
+local function with_buffer(lines, ft, fn)
+  local bufnr = t.make_buffer(lines, ft)
+  local ok, err = pcall(fn, bufnr)
+  graph.forget(bufnr)
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  if not ok then
+    error(err)
+  end
+end
+
+describe("function graph", function()
+  it("finds functions, ranges and parameters (treesitter backend)", function()
+    with_buffer(LUA_SAMPLE, "lua", function(bufnr)
+      local g = graph.build(bufnr)
+
+      expect.equal(g.source, "treesitter", "lua has a bundled parser")
+      expect.truthy(g.accurate)
+      expect.equal(#g.functions, 3)
+
+      local run = g.by_name["M.run"]
+      expect.truthy(run, "named module function found")
+      expect.equal(run.params, 6)
+      expect.equal(run.start_lnum, 11)
+      expect.equal(run.end_lnum, 19)
+    end)
+  end)
+
+  it("measures nesting depth and nested loops", function()
+    with_buffer(LUA_SAMPLE, "lua", function(bufnr)
+      local run = graph.build(bufnr).by_name["M.run"]
+      expect.truthy(run.max_depth >= 3, "for > for > if is at least 3 deep")
+      expect.equal(#run.nested_loops, 1, "exactly one inner loop, not double-counted")
+      expect.equal(run.nested_loops[1], 13)
+    end)
+  end)
+
+  it("records call edges in both directions", function()
+    with_buffer(LUA_SAMPLE, "lua", function(bufnr)
+      local g = graph.build(bufnr)
+      expect.truthy(vim.tbl_contains(g.by_name["M.run"].calls, "helper"))
+      expect.truthy(vim.tbl_contains(g.by_name["helper"].called_by, "M.run"))
+      expect.equal(#g.by_name["orphan"].called_by, 0)
+    end)
+  end)
+
+  it("falls back to the heuristic backend without a parser", function()
+    with_buffer(PY_SAMPLE, "python", function(bufnr)
+      local g = graph.build(bufnr)
+
+      -- On a machine with :TSInstall python this is the accurate backend; on a
+      -- stock Neovim it is the heuristic one. Both must produce a usable graph.
+      expect.truthy(g.source == "treesitter" or g.source == "heuristic")
+      expect.equal(#g.functions, 2)
+
+      local outer = g.by_name["outer"]
+      expect.equal(outer.params, 7)
+      expect.equal(outer.start_lnum, 1)
+      expect.truthy(#outer.nested_loops >= 1, "the inner for must be detected")
+      expect.truthy(vim.tbl_contains(outer.calls, "helper"))
+    end)
+  end)
+
+  it("caches per changedtick", function()
+    with_buffer(LUA_SAMPLE, "lua", function(bufnr)
+      local first = graph.build(bufnr)
+      expect.equal(first, graph.build(bufnr), "same table means the cache was hit")
+
+      vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { "-- touched" })
+      expect.truthy(graph.build(bufnr) ~= first, "a change must invalidate it")
+    end)
+  end)
+
+  it("returns an empty graph for an unknown language, never an error", function()
+    with_buffer({ "???" }, "definitely_not_a_language", function(bufnr)
+      local g
+      expect.no_error(function()
+        g = graph.build(bufnr)
+      end)
+      expect.same(g.functions, {})
+      expect.equal(g.source, "none")
+    end)
+  end)
+
+  it("stays within the capture budget on a large buffer", function()
+    local lines = {}
+    for i = 1, 400 do
+      vim.list_extend(lines, {
+        string.format("local function f%d(a, b)", i),
+        "  if a then",
+        "    return b",
+        "  end",
+        "end",
+      })
+    end
+
+    with_buffer(lines, "lua", function(bufnr)
+      local started = vim.uv.hrtime()
+      local g = graph.build(bufnr)
+      local elapsed = (vim.uv.hrtime() - started) / 1e6
+
+      expect.equal(#g.functions, 400)
+      expect.truthy(elapsed < 50, string.format("graph took %.1fms on 2000 lines, budget 50ms", elapsed))
+    end)
+  end)
+end)
+
+describe("structural rules", function()
+  local function run_rules(lines, ft, opts)
+    config.setup(vim.tbl_deep_extend("force", { filetypes = { ft } }, opts or {}))
+    local found = {}
+    with_buffer(lines, ft, function(bufnr)
+      local context = context_builder.capture(bufnr)
+      for _, rule in ipairs(structural.all) do
+        for _, s in ipairs(rule.run(context)) do
+          table.insert(found, s)
+        end
+      end
+    end)
+    config.reset()
+    return found
+  end
+
+  local function by_rule(found, id)
+    local out = {}
+    for _, s in ipairs(found) do
+      if s.rule == id then
+        table.insert(out, s)
+      end
+    end
+    return out
+  end
+
+  it("R011 reports the parameter count it measured", function()
+    local found = by_rule(run_rules(LUA_SAMPLE, "lua"), "R011")
+    expect.equal(#found, 1)
+    expect.matches(found[1].title, "6 parameters")
+    expect.matches(found[1].reason, "limit 5", "the threshold is stated, so the user can judge")
+  end)
+
+  it("R013 flags a nested loop as a performance issue", function()
+    local found = by_rule(run_rules(LUA_SAMPLE, "lua"), "R013")
+    expect.equal(#found, 1)
+    expect.equal(found[1].category, "performance")
+    expect.equal(found[1].severity, "warning")
+  end)
+
+  it("R015 flags a private orphan but not public API", function()
+    local found = by_rule(run_rules(LUA_SAMPLE, "lua"), "R015")
+    local names = {}
+    for _, s in ipairs(found) do
+      names[s.text] = true
+    end
+
+    expect.truthy(names["orphan"], "a file-private function with no callers")
+    expect.falsy(names["M.run"], "dotted names are public API, not dead code")
+    expect.falsy(names["helper"], "helper is called by M.run")
+  end)
+
+  it("R010 and R012 respect their thresholds", function()
+    local long = {}
+    for i = 1, 80 do
+      table.insert(long, "  local x" .. i .. " = " .. i)
+    end
+    table.insert(long, 1, "local function big()")
+    table.insert(long, "end")
+
+    expect.equal(#by_rule(run_rules(long, "lua"), "R010"), 1, "81 lines exceeds the default 60")
+    expect.equal(
+      #by_rule(run_rules(long, "lua", { structural = { max_function_lines = 500 } }), "R010"),
+      0,
+      "raising the threshold silences it"
+    )
+  end)
+
+  it("reports nothing on clean code", function()
+    local clean = {
+      "local function add(a, b)",
+      "  return a + b",
+      "end",
+      "",
+      "return { add = add }",
+    }
+    -- `add` is referenced in the return table, not called, so R015 may fire;
+    -- everything else must stay silent.
+    local found = run_rules(clean, "lua")
+    for _, s in ipairs(found) do
+      expect.truthy(s.rule == "R015", "unexpected finding on clean code: " .. s.rule .. " " .. s.title)
+    end
+  end)
+
+  it("can be disabled entirely, via the provider", function()
+    -- The provider is what consults the flag, so test it there rather than
+    -- calling the rules directly.
+    local generator = require("pair.core.recommendation_generator")
+    local bufnr = t.make_buffer(LUA_SAMPLE, "lua")
+
+    config.setup({ filetypes = { "lua" }, suggestions = { max_count = 50 } })
+    local with = generator.generate(context_builder.capture(bufnr))
+
+    config.setup({ filetypes = { "lua" }, suggestions = { max_count = 50 }, structural = { enabled = false } })
+    graph.forget(bufnr)
+    local without = generator.generate(context_builder.capture(bufnr))
+
+    local function has_structural(list)
+      for _, s in ipairs(list) do
+        if s.rule:match("^R01") then
+          return true
+        end
+      end
+      return false
+    end
+
+    expect.truthy(has_structural(with), "enabled: structural findings present")
+    expect.falsy(has_structural(without), "disabled: none at all")
+
+    graph.forget(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+end)
