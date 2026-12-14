@@ -1,0 +1,279 @@
+-- ISS-025: multi-line completions, and ISS-026's graph summary in the prompt.
+
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+local agent = require("pair.core.agent")
+local generator = require("pair.core.recommendation_generator")
+local providers = require("pair.providers")
+local llm = require("pair.providers.local_llm")
+local ui = require("pair.ui.rendering_engine")
+local pair = require("pair")
+
+local function stub(response)
+  local record = { bodies = {} }
+  llm.request = function(_url, body, _opts, callback)
+    table.insert(record.bodies, body)
+    callback(nil, { response = response })
+    return { kill = function() end }
+  end
+  return record
+end
+
+local function ctx(lines, cursor_lnum, cursor_col, bufnr)
+  return {
+    bufnr = bufnr,
+    window = {
+      start_lnum = 1,
+      end_lnum = #lines,
+      cursor_lnum = cursor_lnum,
+      cursor_col = cursor_col or 0,
+      lines = lines,
+    },
+    buffer = { lines = lines, line_count = #lines },
+    metadata = { language = "python" },
+  }
+end
+
+describe("reindent", function()
+  local function with_buffer(lines, setup, fn)
+    local bufnr = t.make_buffer(lines, "python")
+    setup(bufnr)
+    local ok, err = pcall(fn, bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    if not ok then
+      error(err)
+    end
+  end
+
+  it("converts the model's 4-space indent to the buffer's 2-space indent", function()
+    with_buffer({ "def f():", "    pass" }, function(bufnr)
+      vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+      vim.api.nvim_set_option_value("shiftwidth", 2, { buf = bufnr })
+    end, function(bufnr)
+      local out = agent.reindent({
+        "totals = {}",
+        "    for row in rows:",
+        "        totals[row] = 1",
+        "    return totals",
+      }, bufnr, "  ")
+
+      expect.same(out, {
+        "totals = {}",
+        "    for row in rows:", -- base "  " + one 2-space level
+        "      totals[row] = 1", -- base + two levels
+        "    return totals",
+      })
+    end)
+  end)
+
+  it("uses tabs when the buffer uses tabs", function()
+    with_buffer({ "def f():" }, function(bufnr)
+      vim.api.nvim_set_option_value("expandtab", false, { buf = bufnr })
+      vim.api.nvim_set_option_value("tabstop", 4, { buf = bufnr })
+    end, function(bufnr)
+      local out = agent.reindent({ "x = 1", "    y = 2" }, bufnr, "\t")
+      expect.equal(out[2], "\t\ty = 2", "base tab plus one level of tab")
+    end)
+  end)
+
+  it("leaves the first line untouched - it continues the cursor line", function()
+    with_buffer({ "def f():" }, function() end, function(bufnr)
+      local out = agent.reindent({ "   spaced", "    second" }, bufnr, "  ")
+      expect.equal(out[1], "   spaced")
+    end)
+  end)
+
+  it("drops trailing blank lines", function()
+    with_buffer({ "def f():" }, function() end, function(bufnr)
+      local out = agent.reindent({ "a = 1", "    b = 2", "", "  " }, bufnr, "")
+      expect.equal(#out, 2)
+    end)
+  end)
+
+  it("is a no-op for a single line", function()
+    with_buffer({ "def f():" }, function() end, function(bufnr)
+      expect.same(agent.reindent({ "only" }, bufnr, "    "), { "only" })
+    end)
+  end)
+end)
+
+describe("multi-line completions", function()
+  it("is single-line by default", function()
+    config.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true },
+      suggestions = { minimum_confidence = 0 },
+    })
+    providers.initialize()
+    local record = stub("first = 1\nsecond = 2")
+
+    local out
+    generator.generate(
+      ctx({
+        "import os",
+        "import csv",
+        "",
+        "def load_orders(path):",
+        "    with open(path) as fh:",
+        "        x = 1",
+      }, 6, 13),
+      function(_, s)
+        out = s
+      end
+    )
+
+    expect.truthy(vim.tbl_contains(record.bodies[1].options.stop, "\n"), "newline stop keeps it fast")
+    expect.equal(out[1].fix.kind, "insert")
+    expect.equal(#out[1].fix.replacement, 1, "only the first line is applied")
+
+    llm.request = nil
+    config.reset()
+  end)
+
+  it("inserts every line when multiline is enabled", function()
+    config.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+    })
+    providers.initialize()
+    local record = stub("totals = {}\n    for row in rows:\n        totals[row] = 1\n")
+
+    local out
+    generator.generate(
+      ctx({
+        "import os",
+        "import csv",
+        "",
+        "def totals_by_customer(rows):",
+        "    ",
+      }, 5, 4),
+      function(_, s)
+        out = s
+      end
+    )
+
+    expect.falsy(vim.tbl_contains(record.bodies[1].options.stop, "\n"), "the newline stop must be dropped")
+    expect.equal(record.bodies[1].options.num_predict, 96, "multiline uses the larger token budget")
+
+    expect.equal(out[1].fix.kind, "insert_lines")
+    expect.equal(#out[1].fix.replacement, 3, "trailing blank dropped")
+    expect.matches(out[1].title, "Complete 3 lines")
+    expect.matches(out[1].reason, "re%-indented")
+
+    llm.request = nil
+    config.reset()
+  end)
+
+  it("applies a multi-line completion to a real buffer as one undo step", function()
+    local path = vim.fn.tempname() .. ".py"
+    vim.fn.writefile({ "import csv", "", "def totals_by_customer(rows):", "    " }, path)
+    vim.cmd("edit " .. path)
+    local bufnr = vim.api.nvim_get_current_buf()
+    vim.api.nvim_set_option_value("filetype", "python", { buf = bufnr })
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = true },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("out = {}\n    for row in rows:\n        out[row] = 1\n    return out")
+
+    vim.api.nvim_win_set_cursor(0, { 4, 4 })
+    local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+
+    pair.analyze(bufnr)
+    agent.accept()
+
+    local after = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    expect.same(after, {
+      "import csv",
+      "",
+      "def totals_by_customer(rows):",
+      "    out = {}",
+      "    for row in rows:",
+      "        out[row] = 1",
+      "    return out",
+    })
+
+    vim.cmd("undo")
+    expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before, "one undo restores everything")
+
+    ui.close()
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.cmd("bwipeout! " .. bufnr)
+    vim.fn.delete(path)
+    config.reset()
+  end)
+end)
+
+describe("graph summary in the prompt", function()
+  it("lists the file's functions so the model can call them", function()
+    config.setup({
+      filetypes = { "lua" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true },
+      suggestions = { minimum_confidence = 0 },
+    })
+    providers.initialize()
+    local record = stub("x")
+
+    local bufnr = t.make_buffer({
+      "local function compute_total(items)",
+      "  return #items",
+      "end",
+      "",
+      "local function render(total)",
+      "  return tostring(total)",
+      "end",
+      "",
+      "local function main()",
+      "  local t = ",
+      "end",
+    }, "lua")
+
+    local context = require("pair.core.context_builder").capture(bufnr)
+    generator.generate(context, function() end)
+
+    local sent = record.bodies[1].prompt
+    expect.matches(sent, "functions in this file", "the summary is present")
+    expect.matches(sent, "compute_total", "and names a real function")
+
+    require("pair.core.graph").forget(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    llm.request = nil
+    config.reset()
+  end)
+
+  it("can be switched off", function()
+    config.setup({
+      filetypes = { "lua" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, include_graph = false },
+      suggestions = { minimum_confidence = 0 },
+    })
+    providers.initialize()
+    local record = stub("x")
+
+    local bufnr = t.make_buffer({ "local function a() end", "local function b() local x = ", "end" }, "lua")
+    generator.generate(require("pair.core.context_builder").capture(bufnr), function() end)
+
+    expect.falsy(record.bodies[1].prompt:match("functions in this file"))
+
+    require("pair.core.graph").forget(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    llm.request = nil
+    config.reset()
+  end)
+end)

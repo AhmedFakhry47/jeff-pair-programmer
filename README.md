@@ -230,6 +230,8 @@ require("pair").setup({
     cold_timeout_ms = 20000,      -- first request, while it loads
     keep_alive = "10m",           -- keep the model resident (cold load is ~16s)
     max_tokens = 24,              -- one line; ~20ms per extra token
+    multiline = false,            -- write a whole block instead of one line
+    include_graph = true,         -- name the file's functions in the prompt
     max_prompt_tokens = 1024,
     allow_remote = false,         -- refuse to send code off this machine
   },
@@ -284,6 +286,37 @@ token, so leave them alone unless you want multi-line output.
 
 Nothing about this is required: with `providers = { "rules" }` the plugin
 performs no network I/O at all.
+
+## Multi-line completions
+
+Off by default, because latency tracks tokens generated (~130ms for one line,
+~1.6s for a block):
+
+```lua
+require("pair").setup({ local_llm = { enabled = true, multiline = true } })
+```
+
+Applying then inserts the whole block, **re-indented to your buffer** - tabs if
+you use tabs, `shiftwidth` spaces if you use spaces - as a single undo step.
+Output is bounded to the block being written: a non-blank line back at column 0
+means the model has left your function, and the rest is discarded.
+
+Measured on a real file, completing inside an empty function body:
+
+```python
+def totals_by_customer(path):
+    rows = load_rows(path)        # <- called an existing function in the file
+    totals = {}
+    for row in rows:
+        customer = row['customer']
+        total = totals.get(customer, 0)
+        total += float(row['amount'])
+        totals[customer] = total
+    return totals
+```
+
+It called `load_rows` rather than inventing a helper because the prompt carries
+a summary of the file's functions (`include_graph`, from the function graph).
 
 ## Conversation
 

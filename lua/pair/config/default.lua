@@ -89,6 +89,14 @@ return {
     -- the extra tokens are discarded. Latency tracks tokens generated
     -- (~50 tok/s), not request overhead.
     max_tokens = 24,
+    -- Multi-line completions: the model writes a block instead of one line.
+    -- Off by default because latency tracks tokens generated (~130ms for one
+    -- line vs ~1.6s for 64 tokens).
+    multiline = false,
+    multiline_max_tokens = 96,
+    -- Include a one-line summary of the file's functions in the prompt, so the
+    -- model can call them by name instead of inventing helpers.
+    include_graph = true,
     max_prompt_tokens = 1024,
     -- Below this many non-whitespace characters around the cursor there is not
     -- enough context to complete from, and the model invents something

@@ -168,11 +168,40 @@ function M.to_suggestions(completion, context)
   -- would make `accept` useless for almost every model suggestion - the exact
   -- problem ISS-013 fixed for rules. Apply the first line (the inline
   -- completion) and say how much more was proposed.
+  -- Drop trailing blanks from the generation stopping mid-stream.
+  while #lines > 1 and not lines[#lines]:match("%S") do
+    table.remove(lines)
+  end
+
+  -- Stop at the point the model leaves the block being written. Observed
+  -- without this: completing inside a function body ran on past the function
+  -- and appended `if __name__ == "__main__":`, which is not what was asked
+  -- for. A non-blank line back at column 0 means the block has ended.
+  local cursor_indent = context.window
+    and (context.window.lines[context.window.cursor_lnum - context.window.start_lnum + 1] or ""):match("^(%s*)")
+  if cfg.multiline and cursor_indent and #cursor_indent > 0 then
+    for i = 2, #lines do
+      local line = lines[i]
+      if line:match("%S") and not line:match("^%s") then
+        for _ = i, #lines do
+          table.remove(lines)
+        end
+        break
+      end
+    end
+    while #lines > 1 and not lines[#lines]:match("%S") do
+      table.remove(lines)
+    end
+  end
+
   local first = lines[1] or ""
   local applyable = first:gsub("%s+$", "") ~= ""
+  local multiline = cfg.multiline and #lines > 1
 
   local reason
-  if #lines > 1 then
+  if multiline then
+    reason = string.format("%s proposed %d lines; applying inserts all of them, re-indented", cfg.model, #lines)
+  elseif #lines > 1 then
     reason = string.format("%s proposed %d lines; applying inserts the first", cfg.model, #lines)
   else
     reason = string.format("%s proposed a completion at the cursor", cfg.model)
@@ -183,7 +212,7 @@ function M.to_suggestions(completion, context)
       rule = "LLM",
       provider = M.name,
       model = cfg.model,
-      title = "Complete: " .. first:gsub("^%s+", ""),
+      title = (multiline and string.format("Complete %d lines: ", #lines) or "Complete: ") .. first:gsub("^%s+", ""),
       category = "completion",
       severity = "hint",
       -- Not a calibrated probability. Documented as such; ISS-018 replaces it
@@ -194,12 +223,12 @@ function M.to_suggestions(completion, context)
       reason = reason,
       continuation = #lines > 1 and vim.list_slice(lines, 2, #lines) or nil,
       fix = applyable and {
-        kind = "insert",
+        kind = multiline and "insert_lines" or "insert",
         start_lnum = window.cursor_lnum,
         start_col = window.cursor_col,
         end_lnum = window.cursor_lnum,
         end_col = window.cursor_col,
-        replacement = { first },
+        replacement = multiline and lines or { first },
       } or nil,
     },
   }
@@ -222,10 +251,21 @@ function M.generate(context, callback)
     return
   end
 
+  -- A summary of the file's functions gives the model names it can call,
+  -- rather than inventing a helper that does not exist (ISS-026).
+  local graph_summary
+  if cfg.include_graph and context.bufnr then
+    local ok, g = pcall(require("pair.core.graph").build, context.bufnr)
+    if ok then
+      graph_summary = require("pair.core.graph").summarise(g)
+    end
+  end
+
   local built = prompt_builder.build(context, {
     model = cfg.model,
     max_tokens = cfg.max_prompt_tokens,
     language = context.metadata and context.metadata.language,
+    graph = graph_summary,
   })
 
   if built.prompt == "" then
@@ -243,9 +283,22 @@ function M.generate(context, callback)
     raw = true,
     keep_alive = cfg.keep_alive,
     options = {
-      num_predict = cfg.max_tokens,
+      num_predict = cfg.multiline and cfg.multiline_max_tokens or cfg.max_tokens,
       temperature = cfg.temperature,
-      stop = cfg.stop,
+      -- A newline stop is what keeps single-line completions fast; multi-line
+      -- mode must drop it or the model can never produce a second line.
+      stop = (function()
+        if not cfg.multiline then
+          return cfg.stop
+        end
+        local out = {}
+        for _, token in ipairs(cfg.stop) do
+          if token ~= "\n" then
+            table.insert(out, token)
+          end
+        end
+        return out
+      end)(),
     },
   }, { timeout_ms = M.current_timeout() }, function(req_err, decoded)
     M._inflight = nil

@@ -160,7 +160,19 @@ function M.build(context, opts)
   local language = opts.language or (context.metadata and context.metadata.language)
   local comment = language and COMMENT[language]
   if comment then
-    prefix = string.format("%s %s\n%s", comment, language, prefix)
+    local header = string.format("%s %s", comment, language)
+
+    -- Bounded: the graph summary must not crowd out the code itself.
+    if opts.graph and opts.graph ~= "" then
+      local summary = opts.graph
+      local cap = math.floor(budget * 0.15 * 3.5)
+      if #summary > cap then
+        summary = summary:sub(1, cap) .. "..."
+      end
+      header = header .. string.format("\n%s functions in this file: %s", comment, summary)
+    end
+
+    prefix = header .. "\n" .. prefix
   end
 
   if M.estimate_tokens(prefix) > prefix_budget then
