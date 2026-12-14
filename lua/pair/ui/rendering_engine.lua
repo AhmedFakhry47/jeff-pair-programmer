@@ -27,6 +27,18 @@ local SEVERITY_HL = {
   hint = "DiagnosticHint",
 }
 
+-- Characters that are not plain ASCII render as "?" in fonts that lack them,
+-- so they are opt-in. The information is identical either way.
+local GLYPH_SETS = {
+  ascii = { ellipsis = "...", separator = " | " },
+  unicode = { ellipsis = "…", separator = " · " },
+}
+
+---@return table
+local function glyphs()
+  return GLYPH_SETS[config.get().ui.glyphs] or GLYPH_SETS.ascii
+end
+
 local SEVERITY_ICON = {
   error = "E",
   warning = "W",
@@ -137,17 +149,19 @@ local function fit(text, width)
   if vim.fn.strdisplaywidth(text) <= width then
     return text
   end
+
+  local ellipsis = glyphs().ellipsis
   -- strcharpart works in characters, so step back until the *display* width
   -- fits; CJK and emoji are two cells wide.
   local chars = vim.fn.strchars(text)
   while chars > 0 do
-    local candidate = vim.fn.strcharpart(text, 0, chars) .. "…"
+    local candidate = vim.fn.strcharpart(text, 0, chars) .. ellipsis
     if vim.fn.strdisplaywidth(candidate) <= width then
       return candidate
     end
     chars = chars - 1
   end
-  return "…"
+  return ellipsis
 end
 
 ---Build the footer, degrading to shorter forms rather than being cut off.
@@ -220,9 +234,11 @@ local function build_lines(suggestions, width)
 
     -- Metadata on its own line so a long title can never truncate away the
     -- rule id or the confidence - which is what happened before.
-    local meta = string.format("      %s · %d%% · line %d", s.rule, math.floor((s.confidence or 0) * 100), s.lnum)
+    local sep = glyphs().separator
+    local meta =
+      string.format("      %s%s%d%%%sline %d", s.rule, sep, math.floor((s.confidence or 0) * 100), sep, s.lnum)
     if s.provider and s.provider ~= "rules" then
-      meta = meta .. " · " .. s.provider
+      meta = meta .. sep .. s.provider
     end
     push(meta, "NonText")
 

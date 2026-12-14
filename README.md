@@ -205,6 +205,7 @@ require("pair").setup({
   },
 
   ui = {
+    glyphs = "ascii",      -- "ascii" | "unicode" (see Rendering below)
     position = "right",    -- "left" | "right"
     width = 0.4,           -- fraction of columns, or an absolute count (> 1)
     height = 15,
@@ -338,6 +339,25 @@ on a few hundred examples without overfitting, its weights are inspectable, and
 the plugin scores it in **pure Lua with no Python at runtime**. Training
 **refuses to ship a model that loses to a per-rule accept-rate baseline** —
 adding a model that is worse than counting is worse than adding nothing.
+
+## Rendering
+
+The panel uses **only ASCII by default**. A font missing a glyph renders it as
+`?`, which looks like a bug, so `...` and `|` are used instead of `…` and `·`.
+If you run a Nerd Font and prefer the nicer separators:
+
+```lua
+require("pair").setup({ ui = { glyphs = "unicode" } })
+```
+
+The window border defaults to `"single"` for the same reason; `"rounded"` needs
+box-drawing corners that some terminals and fonts lack.
+
+If you see `?` characters **outside** this plugin — in your statusline or
+tabline — that is a missing Nerd Font in your terminal, not something this
+plugin can fix. Install one (e.g.
+`brew install --cask font-jetbrains-mono-nerd-font`) and select it in your
+terminal's profile settings.
 
 ## LSP integration
 

@@ -264,9 +264,32 @@ describe("panel rendering width", function()
   end)
 
   it("marks truncated text with an ellipsis", function()
+    -- Default is ASCII, so the marker is "..." rather than the Unicode glyph:
+    -- a font without U+2026 renders it as "?", which looks like a bug.
     local rendered = render_at(30, SAMPLE)
-    local joined = table.concat(rendered, "\n")
-    expect.matches(joined, "…", "a cut must be visible, not silent")
+    expect.matches(table.concat(rendered, "\n"), "%.%.%.", "a cut must be visible, not silent")
+    config.reset()
+  end)
+
+  it("emits no non-ASCII characters by default", function()
+    local rendered = render_at(40, SAMPLE)
+    for _, line in ipairs(rendered) do
+      expect.falsy(line:find("[\128-\255]"), string.format("default rendering must be ASCII-only, got %q", line))
+    end
+    config.reset()
+  end)
+
+  it("uses the nicer glyphs when asked", function()
+    pair.setup({ filetypes = { "javascript" }, ui = { auto_open = true, width = 30, glyphs = "unicode" } })
+    local bufnr = t.make_buffer(SAMPLE, "javascript")
+    pair.analyze(bufnr)
+    local joined = table.concat(vim.api.nvim_buf_get_lines(ui.state.buf, 0, -1, false), "\n")
+
+    expect.matches(joined, "…", "unicode mode uses the real ellipsis")
+
+    ui.close()
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
     config.reset()
   end)
 

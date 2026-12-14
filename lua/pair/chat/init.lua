@@ -18,7 +18,11 @@ M.state = {
   input_start = nil, -- line index (0-based) where the user's input begins
 }
 
-local PROMPT = "❯ "
+-- ASCII by default for the same reason as the panel: an unsupported glyph
+-- shows up as "?" and looks broken.
+local function prompt_marker()
+  return config.get().ui.glyphs == "unicode" and "❯ " or "> "
+end
 
 ---@return string
 local function system_prompt(bufnr)
@@ -94,7 +98,7 @@ end
 
 ---Write the prompt line the user types after.
 local function write_prompt()
-  append({ "", PROMPT })
+  append({ "", prompt_marker() })
   M.state.input_start = vim.api.nvim_buf_line_count(M.state.buf) - 1
 end
 
@@ -160,7 +164,7 @@ function M.read_input()
     return ""
   end
 
-  lines[1] = lines[1]:gsub("^" .. vim.pesc(PROMPT), "")
+  lines[1] = lines[1]:gsub("^" .. vim.pesc(prompt_marker()), "")
   return (table.concat(lines, "\n"):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 

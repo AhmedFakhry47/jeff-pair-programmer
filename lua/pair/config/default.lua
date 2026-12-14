@@ -121,7 +121,11 @@ return {
     position = "right", -- "left" | "right"
     width = 0.4, -- fraction of columns (0.1 - 1.0)
     height = 15, -- lines
-    border = "rounded",
+    -- "ascii" (default) uses only characters every font has. "unicode" uses
+    -- nicer separators, but a font without them renders "?" instead - which is
+    -- worse than a plain hyphen. Set "unicode" if you run a Nerd Font.
+    glyphs = "ascii",
+    border = "single",
     auto_open = true, -- open the panel when suggestions arrive
     winblend = 0,
   },
