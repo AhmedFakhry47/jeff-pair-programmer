@@ -1,0 +1,9 @@
+# pair chat
+
+Ask about the code. `<CR>` sends, `q` closes, `<C-c>` cancels.
+
+**you**: Why is eval(input) on line 11 dangerous?
+
+**pair**: eval(input) is dangerous because it executes arbitrary code based on user input, which can lead to security vulnerabilities if the input is not properly sanitized.
+
+> 

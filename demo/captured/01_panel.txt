@@ -1,0 +1,21 @@
+> [E] Dynamic code execution
+      R005 | 80% | line 11
+      return eval(input);
+      -> Dynamic evaluation of input is a...
+
+ *[W] Debug statement left in source
+      R001 | 90% | line 2
+      console.log("checking", user.email);
+      -> Debug output tends to leak into ...
+
+ *[W] Loose equality comparison
+      R004 | 70% | line 3
+      if (user == null) {
+      -> Prefer === / !== to avoid type c...
+
+  [I] TODO without an owner
+      R002 | 65% | line 6
+      // TODO: add rate limiting
+      -> Add an owner or issue id: TODO(n...
+
+  <CR> apply  x dismiss  j/k move  q close

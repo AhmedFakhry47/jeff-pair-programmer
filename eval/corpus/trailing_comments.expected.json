@@ -1,0 +1,10 @@
+{
+  "language": "javascript",
+  "expected": [],
+  "false_positives": [
+    { "rule": "R005", "lnum": 5, "why": "'eval(' appears only inside a trailing comment" },
+    { "rule": "R004", "lnum": 9, "why": "'==' appears only inside a trailing comment" },
+    { "rule": "R004", "lnum": 14, "why": "'==' appears only inside a trailing comment" },
+    { "rule": "R002", "lnum": 11, "why": "TODO(jeff) has an owner" }
+  ]
+}

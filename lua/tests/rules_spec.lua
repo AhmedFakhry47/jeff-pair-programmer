@@ -111,6 +111,33 @@ describe("rules", function()
     end)
   end)
 
+  describe("trailing comments", function()
+    it("does not match code patterns inside a trailing comment", function()
+      expect.equal(#rules.risky_eval(ctx({ 'return retrieval(id); // contains "eval("' }, "javascript")), 0)
+      expect.equal(#rules.loose_equality(ctx({ "return a === b; // not ==" }, "javascript")), 0)
+      expect.equal(#rules.debug_statements(ctx({ "return x; // console.log(x) was here" }, "javascript")), 0)
+      expect.equal(#rules.debug_statements(ctx({ "return x  -- print(x) was here" }, "lua")), 0)
+    end)
+
+    it("still matches real code on a line that also has a comment", function()
+      local found = rules.loose_equality(ctx({ "if (a == b) { // compare them" }, "javascript"))
+      expect.equal(#found, 1)
+      expect.equal(found[1].text, "if (a == b) { // compare them", "the reported text is the real line")
+      expect.equal(found[1].fix.start_col, 6, "the fix still targets the operator")
+    end)
+
+    it("ignores a comment marker inside a string literal", function()
+      -- The "//" here is part of a URL, not a comment, so the == after it is
+      -- real code and must still be flagged.
+      local found = rules.loose_equality(ctx({ 'if (url == "https://x.dev") {' }, "javascript"))
+      expect.equal(#found, 1)
+    end)
+
+    it("keeps finding TODOs, which live in comments by definition", function()
+      expect.equal(#rules.unowned_todo(ctx({ "const x = 1; // TODO: fix" }, "javascript")), 1)
+    end)
+  end)
+
   it("registers every rule in the `all` table", function()
     expect.equal(#rules.all, 5)
     for _, rule in ipairs(rules.all) do

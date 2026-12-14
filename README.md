@@ -340,6 +340,22 @@ the plugin scores it in **pure Lua with no Python at runtime**. Training
 **refuses to ship a model that loses to a per-rule accept-rate baseline** —
 adding a model that is worse than counting is worse than adding nothing.
 
+## Demo
+
+A 14-slide deck whose every panel, completion and timing is captured from a
+real run - not written by hand:
+
+```bash
+./demo/present.sh            # slides (brew install presenterm for slide-by-slide)
+./demo/present.sh --live     # walk the scenarios in Neovim, one at a time
+./demo/capture.sh --model    # re-capture real output
+python3 demo/build.py        # rebuild slides.md from the template + captures
+```
+
+`demo/slides.md` is **generated**. Edit `demo/slides.template.md` instead; the
+build fails if a captured block is missing, so the deck cannot drift away from
+what the tool actually does.
+
 ## Rendering
 
 The panel uses **only ASCII by default**. A font missing a glyph renders it as

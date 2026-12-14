@@ -1,46 +1,46 @@
 {
-    "recall": 1,
-    "f1": 1,
     "totals": {
+        "fn": 0,
         "tp": 8,
         "fp": 0,
-        "forbidden": 0,
-        "fn": 0
+        "forbidden": 0
     },
     "per_rule": {
         "R005": {
-            "recall": 1,
             "tp": 2,
             "fp": 0,
-            "fn": 0,
-            "precision": 1
-        },
-        "R004": {
+            "precision": 1,
             "recall": 1,
-            "tp": 2,
-            "fp": 0,
-            "fn": 0,
-            "precision": 1
+            "fn": 0
         },
         "R002": {
-            "recall": 1,
             "tp": 1,
             "fp": 0,
-            "fn": 0,
-            "precision": 1
+            "precision": 1,
+            "recall": 1,
+            "fn": 0
+        },
+        "R004": {
+            "tp": 2,
+            "fp": 0,
+            "precision": 1,
+            "recall": 1,
+            "fn": 0
         },
         "R001": {
-            "recall": 1,
             "tp": 3,
             "fp": 0,
-            "fn": 0,
-            "precision": 1
+            "precision": 1,
+            "recall": 1,
+            "fn": 0
         }
     },
     "latency_ms": {
-        "p50": 0.39,
-        "p95": 2.61
+        "p50": 0.43,
+        "p95": 2.63
     },
-    "corpus_files": 4,
-    "precision": 1
+    "corpus_files": 5,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1
 }

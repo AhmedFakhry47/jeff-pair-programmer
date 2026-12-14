@@ -19,6 +19,45 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+---Comment markers per language family.
+local LINE_COMMENT = {
+  lua = "--",
+  python = "#",
+  ruby = "#",
+}
+
+---Strip a trailing comment so code patterns are not matched against prose.
+---Quote-aware so a marker inside a string literal is not mistaken for a
+---comment; it does not attempt block comments, which is an acceptable limit
+---for line-oriented rules.
+---@param line string
+---@param lang string
+---@return string
+local function code_part(line, lang)
+  local marker = LINE_COMMENT[lang] or "//"
+  local quote, i = nil, 1
+
+  while i <= #line do
+    local ch = line:sub(i, i)
+
+    if quote then
+      if ch == "\\" then
+        i = i + 1 -- skip the escaped character
+      elseif ch == quote then
+        quote = nil
+      end
+    elseif ch == '"' or ch == "'" or ch == "`" then
+      quote = ch
+    elseif line:sub(i, i + #marker - 1) == marker then
+      return line:sub(1, i - 1)
+    end
+
+    i = i + 1
+  end
+
+  return line
+end
+
 local function is_comment(line, lang)
   local trimmed = line:match("^%s*(.-)%s*$")
   if lang == "lua" then
@@ -49,8 +88,9 @@ function M.debug_statements(context)
   end
 
   local out = {}
-  for i, line in ipairs(context.buffer.lines) do
-    if not is_comment(line, lang) then
+  for i, raw in ipairs(context.buffer.lines) do
+    local line = code_part(raw, lang)
+    if not is_comment(raw, lang) then
       for _, pattern in ipairs(patterns) do
         if line:find(pattern) then
           table.insert(out, {
@@ -60,7 +100,7 @@ function M.debug_statements(context)
             severity = "warning",
             confidence = 0.9,
             lnum = i,
-            text = trim(line),
+            text = trim(raw),
             reason = "Debug output tends to leak into commits and production logs.",
             -- Deleting the whole line is the unambiguous fix. Expressed as a
             -- range from the start of this line to the start of the next, so
@@ -191,8 +231,9 @@ function M.loose_equality(context)
   end
 
   local out = {}
-  for i, line in ipairs(context.buffer.lines) do
-    if not is_comment(line, lang) then
+  for i, raw in ipairs(context.buffer.lines) do
+    local line = code_part(raw, lang)
+    if not is_comment(raw, lang) then
       local col0, op = find_loose_operator(line)
       if col0 then
         table.insert(out, {
@@ -202,7 +243,7 @@ function M.loose_equality(context)
           severity = "warning",
           confidence = 0.7,
           lnum = i,
-          text = trim(line),
+          text = trim(raw),
           reason = "Prefer === / !== to avoid type coercion surprises.",
           fix = {
             kind = "replace",
@@ -231,8 +272,9 @@ local EVAL_PATTERNS = {
 function M.risky_eval(context)
   local out = {}
   local lang = context.metadata.language
-  for i, line in ipairs(context.buffer.lines) do
-    if not is_comment(line, lang) then
+  for i, raw in ipairs(context.buffer.lines) do
+    local line = code_part(raw, lang)
+    if not is_comment(raw, lang) then
       for _, pattern in ipairs(EVAL_PATTERNS) do
         if line:find(pattern) then
           table.insert(out, {
@@ -242,7 +284,7 @@ function M.risky_eval(context)
             severity = "error",
             confidence = 0.8,
             lnum = i,
-            text = trim(line),
+            text = trim(raw),
             reason = "Dynamic evaluation of input is a common injection vector.",
           })
           break
