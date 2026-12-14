@@ -98,6 +98,8 @@ function M.format(suggestions)
       provider = s.provider or "rules",
       model = s.model,
       fix = s.fix,
+      continuation = s.continuation,
+      changedtick = s.changedtick,
       title = s.title or "Suggestion",
       category = s.category or "best_practices",
       severity = s.severity or "info",
@@ -178,7 +180,9 @@ function M.collect(context, callback)
       end
     end
 
-    local timeout = config.get().provider_timeout_ms
+    -- A provider knows its own latency better than the global default does;
+    -- killing it earlier produces a confusing failure rather than a timeout.
+    local timeout = provider.get_timeout and provider.get_timeout() or config.get().provider_timeout_ms
     if timeout and timeout > 0 and not provider.synchronous then
       table.insert(
         timers,

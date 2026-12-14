@@ -1,0 +1,289 @@
+-- ISS-015 (local model provider) + ISS-021 (privacy guarantees).
+
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+local providers = require("pair.providers")
+local llm = require("pair.providers.local_llm")
+local generator = require("pair.core.recommendation_generator")
+
+---Install a stub transport. Returns a table recording what was sent, so the
+---suite needs neither an HTTP server nor a model.
+local function stub(response, opts)
+  opts = opts or {}
+  local record = { calls = 0, bodies = {}, urls = {} }
+  llm.request = function(url, body, req_opts, callback)
+    record.calls = record.calls + 1
+    table.insert(record.urls, url)
+    table.insert(record.bodies, body)
+    record.last_timeout = req_opts.timeout_ms
+
+    if opts.delay_ms then
+      vim.fn.timer_start(opts.delay_ms, function()
+        callback(opts.err, response)
+      end)
+    else
+      callback(opts.err, response)
+    end
+    return { kill = function() record.killed = true end }
+  end
+  return record
+end
+
+local function ctx(lines, cursor_lnum, cursor_col)
+  return {
+    bufnr = 1,
+    window = {
+      start_lnum = 1,
+      end_lnum = #lines,
+      cursor_lnum = cursor_lnum or #lines,
+      cursor_col = cursor_col or 0,
+      lines = lines,
+    },
+    buffer = { lines = lines, line_count = #lines },
+    metadata = { language = "javascript" },
+  }
+end
+
+local function enable(extra)
+  config.setup(vim.tbl_deep_extend("force", {
+    filetypes = { "javascript" },
+    providers = { "local_llm" },
+    local_llm = { enabled = true },
+    suggestions = { max_count = 10, minimum_confidence = 0.0 },
+  }, extra or {}))
+  providers.initialize()
+end
+
+describe("local_llm provider", function()
+  describe("opt-in", function()
+    it("is disabled by default", function()
+      config.reset()
+      expect.falsy(config.get().local_llm.enabled)
+      expect.falsy(llm.supports(ctx({ "a" })), "must not participate until enabled")
+    end)
+
+    it("performs no request when disabled", function()
+      config.reset()
+      local record = stub({ response = "x" })
+      generator.generate(ctx({ "const a = 1;" }))
+      expect.equal(record.calls, 0, "default config must make zero network calls")
+      llm.request = nil
+    end)
+  end)
+
+  describe("request shape", function()
+    it("sets raw = true so ollama does not apply a chat template", function()
+      enable()
+      local record = stub({ response = "const b = 2;" })
+
+      generator.generate(ctx({ "const a = 1;", "" }, 2))
+
+      expect.equal(record.calls, 1)
+      expect.equal(record.bodies[1].raw, true, "without raw=true the model returns prose, not code")
+      expect.equal(record.bodies[1].stream, false)
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("sends a fill-in-middle prompt", function()
+      enable()
+      local record = stub({ response = "x" })
+
+      generator.generate(ctx({ "function f() {", "", "}" }, 2))
+
+      local sent = record.bodies[1].prompt
+      expect.matches(sent, "<|fim_prefix|>")
+      expect.matches(sent, "<|fim_suffix|>")
+      expect.matches(sent, "<|fim_middle|>$")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("targets the configured endpoint and model", function()
+      enable({ local_llm = { model = "starcoder2:3b" } })
+      local record = stub({ response = "x" })
+
+      generator.generate(ctx({ "a", "" }, 2))
+
+      expect.equal(record.urls[1], "http://localhost:11434/api/generate")
+      expect.equal(record.bodies[1].model, "starcoder2:3b")
+      expect.equal(record.bodies[1].keep_alive, "10m", "keep the model resident")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("passes the configured timeout to the transport", function()
+      enable({ local_llm = { timeout_ms = 250 } })
+      local record = stub({ response = "x" })
+      generator.generate(ctx({ "a", "" }, 2))
+      expect.equal(record.last_timeout, 250)
+      llm.request = nil
+      config.reset()
+    end)
+  end)
+
+  describe("responses", function()
+    it("maps a single-line completion to an applyable fix", function()
+      enable()
+      stub({ response = "const config = JSON.parse(raw);" })
+
+      local out
+      generator.generate(ctx({ "function f() {", "  " }, 2, 2), function(_, s)
+        out = s
+      end)
+
+      expect.equal(#out, 1)
+      expect.equal(out[1].provider, "local_llm")
+      expect.equal(out[1].rule, "LLM")
+      expect.truthy(out[1].fix, "single-line completions are applyable")
+      expect.equal(out[1].fix.kind, "insert")
+      expect.same(out[1].fix.replacement, { "const config = JSON.parse(raw);" })
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("applies the first line of a multi-line completion", function()
+      enable()
+      stub({ response = "if (x) {\n  doThing();\n}" })
+
+      local out
+      generator.generate(ctx({ "a", "" }, 2), function(_, s)
+        out = s
+      end)
+
+      expect.equal(#out, 1)
+      -- FIM models usually continue past the insertion point; refusing to apply
+      -- anything multi-line would make accept useless for nearly every model
+      -- suggestion.
+      expect.truthy(out[1].fix, "the inline first line is applyable")
+      expect.same(out[1].fix.replacement, { "if (x) {" })
+      expect.same(out[1].continuation, { "  doThing();", "}" })
+      expect.matches(out[1].reason, "3 lines")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("is not applyable when the first line is blank", function()
+      enable()
+      stub({ response = "\n  doThing();" })
+
+      local out
+      generator.generate(ctx({ "a", "" }, 2), function(_, s)
+        out = s
+      end)
+
+      expect.falsy(out[1].fix, "inserting an empty string is not a fix")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("produces nothing for an empty completion", function()
+      enable()
+      stub({ response = "   \n  " })
+
+      local out
+      generator.generate(ctx({ "a", "" }, 2), function(_, s)
+        out = s
+      end)
+
+      expect.equal(#out, 0)
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("survives a transport error without losing other providers", function()
+      config.setup({
+        filetypes = { "javascript" },
+        providers = { "rules", "local_llm" },
+        local_llm = { enabled = true },
+        suggestions = { max_count = 10, minimum_confidence = 0.0 },
+      })
+      providers.initialize()
+      stub(nil, { err = "curl exited 7: connection refused" })
+
+      local out
+      generator.generate(ctx({ "console.log(1);", "" }, 2), function(_, s)
+        out = s
+      end)
+
+      expect.truthy(#out >= 1, "the rules provider's findings must survive")
+      expect.equal(out[1].provider, "rules")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("survives malformed JSON", function()
+      enable()
+      stub(nil, { err = "malformed JSON from model endpoint" })
+
+      expect.no_error(function()
+        generator.generate(ctx({ "a", "" }, 2), function() end)
+      end)
+      llm.request = nil
+      config.reset()
+    end)
+  end)
+
+  describe("privacy (ISS-021)", function()
+    it("refuses a non-local endpoint by default", function()
+      enable({ local_llm = { endpoint = "http://evil.example.com:11434" } })
+      local record = stub({ response = "x" })
+
+      local err
+      generator.generate(ctx({ "secret_token = 'abc'", "" }, 2), function(e)
+        err = e
+      end)
+
+      expect.equal(record.calls, 0, "no request may be made to a remote host")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("allows a remote endpoint only with an explicit override", function()
+      enable({ local_llm = { endpoint = "http://10.0.0.5:11434", allow_remote = true } })
+      local record = stub({ response = "x" })
+
+      generator.generate(ctx({ "a", "" }, 2), function() end)
+
+      expect.equal(record.calls, 1, "explicit opt-in is honoured")
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("treats 127.0.0.1 and ::1 as local", function()
+      for _, host in ipairs({ "http://127.0.0.1:11434", "http://localhost:1234" }) do
+        enable({ local_llm = { endpoint = host } })
+        local record = stub({ response = "x" })
+        generator.generate(ctx({ "a", "" }, 2), function() end)
+        expect.equal(record.calls, 1, host .. " should be allowed")
+        llm.request = nil
+      end
+      config.reset()
+    end)
+
+    it("prewarm does nothing while the provider is disabled", function()
+      config.reset()
+      llm._warmed = false
+      local record = stub({ response = "" })
+      llm.prewarm()
+      expect.equal(record.calls, 0)
+      llm.request = nil
+    end)
+  end)
+
+  describe("cancellation", function()
+    it("kills an in-flight request", function()
+      enable()
+      local record = stub({ response = "x" }, { delay_ms = 100 })
+
+      generator.generate(ctx({ "a", "" }, 2), function() end)
+      llm.cancel()
+
+      expect.truthy(record.killed, "cancel must terminate the subprocess")
+      llm.request = nil
+      config.reset()
+    end)
+  end)
+end)

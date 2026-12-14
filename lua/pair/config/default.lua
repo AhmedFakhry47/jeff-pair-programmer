@@ -59,6 +59,25 @@ return {
     disabled_rules = {},
   },
 
+  -- Local model provider (ISS-015). Opt-in: nothing contacts any endpoint
+  -- until `enabled = true`.
+  local_llm = {
+    enabled = false,
+    endpoint = "http://localhost:11434",
+    model = "qwen2.5-coder:3b",
+    -- Warm latency on an M4 is ~190ms; 1s leaves headroom without stalling.
+    timeout_ms = 1000,
+    keep_alive = "10m", -- keep the model resident; cold load is ~16s
+    max_tokens = 64,
+    max_prompt_tokens = 1024,
+    temperature = 0.1,
+    stop = { "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|endoftext|>" },
+    -- Not a calibrated probability - a placeholder until ISS-018 learns one.
+    assumed_confidence = 0.6,
+    -- Sending buffer content off-machine is refused unless this is set.
+    allow_remote = false,
+  },
+
   -- UI -----------------------------------------------------------------
   ui = {
     position = "right", -- "left" | "right"

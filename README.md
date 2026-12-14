@@ -4,11 +4,12 @@ A pair-programming side panel for Neovim. It watches the buffer you are editing,
 runs a set of analysis rules after you stop typing, and shows ranked suggestions
 in a dedicated floating panel plus `vim.diagnostic` entries.
 
-> **Status:** working baseline. Analysis is local and rule-based — there is
-> **no AI/LLM backend** and no network code anywhere in this plugin.
+> **Status:** working baseline. Rule-based analysis by default; an **optional,
+> opt-in local model provider** adds cursor completions. Nothing is sent
+> anywhere unless you enable it — see [Privacy](#privacy).
 
 ```
-make test     # 116 assertions, inside a real Neovim
+make test     # 148 assertions, inside a real Neovim
 make smoke    # loads as a user would; fails on ANY error output
 make eval     # suggestion quality vs a labelled corpus; fails on regression
 make check    # lint + format + test + smoke + eval
@@ -146,6 +147,20 @@ require("pair").setup({
     publish_diagnostics = true,
     suppress_overlapping = true,   -- hide suggestions on lines the LSP already flagged
   },
+
+  -- Suggestion sources, in priority order.
+  providers = { "rules" },         -- add "local_llm" to enable the model
+
+  local_llm = {
+    enabled = false,               -- opt-in; nothing is sent until you set this
+    endpoint = "http://localhost:11434",
+    model = "qwen2.5-coder:3b",
+    timeout_ms = 1000,
+    keep_alive = "10m",           -- keep the model resident (cold load is ~16s)
+    max_tokens = 64,
+    max_prompt_tokens = 1024,
+    allow_remote = false,         -- refuse to send code off this machine
+  },
 })
 ```
 
@@ -154,6 +169,42 @@ nothing were removed rather than documented as "reserved for future use". The
 full set is documented inline in
 [`lua/pair/config/default.lua`](./lua/pair/config/default.lua) and validated in
 [`lua/pair/config/init.lua`](./lua/pair/config/init.lua).
+
+## Local model completions (optional)
+
+Off by default. With a local [ollama](https://ollama.com) daemon:
+
+```bash
+ollama pull qwen2.5-coder:3b
+```
+
+```lua
+require("pair").setup({
+  providers = { "rules", "local_llm" },
+  local_llm = { enabled = true, model = "qwen2.5-coder:3b" },
+})
+```
+
+The plugin then asks the model for a fill-in-middle completion at your cursor,
+alongside the rule findings. Completions are applyable with `<CR>` like any
+other suggestion; applying inserts the first line.
+
+**Measured on an Apple M4 / 24GB with `qwen2.5-coder:3b` (4-bit):**
+
+| | |
+|---|---|
+| Cold model load | ~16s — the plugin pre-warms on `setup()` to avoid this |
+| Warm, end to end through the plugin | **~400-550ms** |
+| Bare request, excluding process spawn | ~190ms |
+
+The ~400ms floor is dominated by spawning `curl` per request, not by
+generation: latency is flat from 16 to 64 output tokens. That is above the
+300ms debounce window, so a completion lands shortly after you stop typing
+rather than instantly. Reusing a persistent connection is the obvious next
+improvement.
+
+Nothing about this is required: with `providers = { "rules" }` the plugin
+performs no network I/O at all.
 
 ## LSP integration
 
@@ -216,12 +267,28 @@ with LuaCATS types and covered by `make test`.
 
 ## Privacy
 
-**There is no telemetry and no network code in this plugin at all** — not
-disabled-by-default, simply absent. Nothing you type is transmitted, logged to
-disk, or sent anywhere. All analysis happens in-process.
+**No telemetry, no analytics, no remote logging — ever.** There is no code in
+this plugin that reports usage anywhere.
 
-Verify it yourself: `grep -rn "http\|curl\|socket\|request" lua/` returns
-nothing.
+Buffer content is a separate question, and the honest answer depends on your
+configuration:
+
+| Configuration | What leaves your editor |
+|---------------|-------------------------|
+| **Default** (`local_llm.enabled = false`) | **Nothing.** All analysis is in-process pattern matching. |
+| `local_llm.enabled = true` | The cursor window (up to `max_prompt_tokens`) is sent to your **local** model daemon, by default `http://localhost:11434`. It does not leave the machine. |
+| `local_llm.allow_remote = true` | Buffer content is sent to whatever host you configured. Unsupported, and `:checkhealth pair` reports it as an error. |
+
+A non-localhost endpoint is **refused** unless you explicitly set
+`allow_remote = true`; a test asserts this, and another asserts the default
+configuration makes zero requests.
+
+`:checkhealth pair` always states what is sent where, so you never have to read
+the source to find out.
+
+> Earlier versions of this README claimed there was "no network code at all".
+> That stopped being true when the local model provider was added, so the claim
+> was rewritten in the same commit rather than left to rot.
 
 ## Repository notes
 

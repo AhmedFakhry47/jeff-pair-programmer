@@ -120,9 +120,56 @@ function M.check()
     ok_fn("registered: " .. table.concat(skills, ", "))
   end
 
-  -- Privacy ---------------------------------------------------------------
+  -- Providers -------------------------------------------------------------
+  start_fn("providers")
+  for _, name in ipairs(cfg.providers or {}) do
+    local provider = require("pair.providers").get(name)
+    if provider then
+      ok_fn(string.format("%s: registered", name))
+    else
+      error_fn(string.format("%s: configured but not registered", name))
+    end
+  end
+
+  -- Privacy -----------------------------------------------------------------
+  -- This section must state exactly what is sent where (ISS-021). The plugin
+  -- previously claimed "no network code at all"; that stopped being true when
+  -- the local model provider landed.
   start_fn("privacy")
-  ok_fn("no telemetry and no network code - nothing leaves this machine")
+  ok_fn("no telemetry, no analytics, no remote logging")
+
+  local llm = cfg.local_llm
+  if not llm.enabled then
+    ok_fn("local model provider disabled - no buffer content is sent anywhere")
+  else
+    local host = llm.endpoint:match("^https?://([^:/]+)") or "?"
+    local is_local = host == "localhost" or host == "127.0.0.1" or host == "::1"
+
+    if is_local then
+      warn_fn(
+        string.format(
+          "buffer content around the cursor IS SENT to %s (model %s). It stays on this machine.",
+          llm.endpoint,
+          llm.model
+        )
+      )
+    else
+      error_fn(
+        string.format(
+          "buffer content is being sent OFF THIS MACHINE to %s (allow_remote=%s)",
+          llm.endpoint,
+          tostring(llm.allow_remote)
+        )
+      )
+    end
+
+    local reachable, detail = require("pair.providers.local_llm").probe()
+    if reachable then
+      ok_fn(detail)
+    else
+      warn_fn(detail .. " - suggestions from the model will be unavailable")
+    end
+  end
 end
 
 return M

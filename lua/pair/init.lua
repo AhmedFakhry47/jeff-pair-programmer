@@ -73,6 +73,10 @@ function M.setup(opts)
   agent.start()
   require("pair.integrations").setup()
 
+  -- Cold model load is ~16s; warm is ~190ms. Pre-warm so the first suggestion
+  -- is not a stall. No-op unless the provider is enabled.
+  require("pair.providers.local_llm").prewarm()
+
   M._setup_done = true
   return M
 end

@@ -46,6 +46,7 @@ end
 ---Built-in providers. Safe to call repeatedly.
 function M.initialize()
   M.register(require("pair.providers.rules"))
+  M.register(require("pair.providers.local_llm"))
   return M._registered
 end
 
