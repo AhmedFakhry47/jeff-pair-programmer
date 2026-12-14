@@ -141,6 +141,10 @@ return {
       toggle = "<leader>ap",
       explain = "<leader>ax",
       ignore = "<leader>ai",
+      -- Act on the selected suggestion WITHOUT leaving your code.
+      apply = "<leader>aa",
+      next = "<leader>aj",
+      prev = "<leader>ak",
     },
   },
 

@@ -295,3 +295,39 @@ describe("panel rendering width", function()
     config.reset()
   end)
 end)
+
+describe("applying from the code buffer", function()
+  local ui = require("pair.ui.rendering_engine")
+
+  it("applies without focusing the panel", function()
+    pair.setup({ filetypes = { "javascript" }, ui = { auto_open = true } })
+    local bufnr = t.make_buffer({ "function f(a, b) {", "  return a == b;", "}" }, "javascript")
+    vim.api.nvim_set_current_buf(bufnr)
+
+    pair.analyze(bufnr)
+    for i, s in ipairs(ui.state.suggestions) do
+      if s.rule == "R004" then
+        ui.state.cursor = i
+      end
+    end
+
+    -- Cursor stays in the code buffer, as it would when you press <leader>aa.
+    expect.equal(vim.api.nvim_get_current_buf(), bufnr, "precondition: focused on code")
+    agent.accept()
+
+    expect.equal(vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1], "  return a === b;")
+
+    ui.close()
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end)
+
+  it("registers the global apply/next/prev keymaps", function()
+    pair.setup({ filetypes = { "javascript" } })
+    for _, lhs in ipairs({ "<leader>aa", "<leader>aj", "<leader>ak" }) do
+      local resolved = lhs:gsub("<leader>", vim.g.mapleader or "\\")
+      expect.truthy(vim.fn.maparg(resolved, "n") ~= "", "expected a mapping for " .. lhs)
+    end
+    config.reset()
+  end)
+end)

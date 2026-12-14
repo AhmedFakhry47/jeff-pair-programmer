@@ -115,9 +115,19 @@ Verify the install with `:checkhealth pair`.
 4. `<leader>ap` focuses/toggles the panel; inside the panel use `j`/`k` to move,
    `<CR>` to apply or jump, `x` to dismiss, `q` to close.
 
-Suggestions marked `*` carry a fix and `<CR>` **applies it** as a single
-undoable edit. Unmarked suggestions have no safe mechanical fix, so `<CR>`
-jumps to the line instead - the panel footer says which.
+Suggestions marked `*` carry a fix. There are two ways to apply one:
+
+- **Without leaving your code** (usually what you want while typing):
+  `<leader>aj` / `<leader>ak` to select, `<leader>aa` to apply.
+- **From inside the panel:** `<leader>ap` to focus it, `j`/`k` to move, `<CR>`
+  to apply, `q` to return.
+
+Either way it is a single undoable edit. Unmarked suggestions have no safe
+mechanical fix, so applying jumps to the line instead - the panel footer says
+which.
+
+> This is a panel, not inline ghost text. Completions do not appear greyed out
+> in your buffer; they are listed on the right and applied with a keypress.
 
 ### Commands
 
@@ -143,6 +153,8 @@ suggestion panel.
 
 | Scope | Key | Action |
 |-------|-----|--------|
+| global | `<leader>aa` | **Apply the selected suggestion, without leaving your code** |
+| global | `<leader>aj` / `<leader>ak` | Select next / previous suggestion |
 | global | `<leader>ap` | Toggle panel |
 | global | `<leader>ax` | Explain selected suggestion |
 | global | `<leader>ai` | Pause suggestions |

@@ -496,6 +496,16 @@ function M.setup_keymaps()
   end, "pair: toggle suggestion panel")
   map(km.explain, M.explain, "pair: explain suggestion")
   map(km.ignore, M.ignore_all, "pair: pause suggestions")
+
+  -- Act on suggestions from the code buffer, so accepting does not require
+  -- jumping into the panel and back out again.
+  map(km.apply, M.accept, "pair: apply the selected suggestion")
+  map(km.next, function()
+    ui.move(1)
+  end, "pair: select next suggestion")
+  map(km.prev, function()
+    ui.move(-1)
+  end, "pair: select previous suggestion")
 end
 
 function M.start()
