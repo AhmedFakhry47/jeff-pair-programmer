@@ -11,6 +11,7 @@ M.state_manager = require("pair.core.state_manager")
 
 ---Initialise core subsystems. Called by `pair.setup()`.
 function M.initialize()
+  require("pair.providers").initialize()
   M.state_manager.initialize()
   return M
 end

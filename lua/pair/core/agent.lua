@@ -88,34 +88,98 @@ local function publish_diagnostics(bufnr, suggestions)
   vim.diagnostic.set(DIAG_NS, bufnr, diagnostics)
 end
 
+-- One in-flight request per buffer. A newer request supersedes an older one,
+-- and a result is discarded if the buffer changed while it was in flight.
+M._requests = {}
+
+---Deliver a completed analysis to state, diagnostics and the panel.
+---@param bufnr integer
+---@param suggestions table[]
+local function apply_result(bufnr, suggestions)
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  state.set_suggestions(bufnr, suggestions)
+  publish_diagnostics(bufnr, suggestions)
+  ui.show_recommendations(suggestions, bufnr)
+end
+
 ---Analyse a buffer now (bypasses the debouncer).
+---
+---Synchronous providers (the rule engine) deliver before this returns, so the
+---return value is still meaningful. Asynchronous providers deliver later via
+---the panel; pass `callback` to observe them.
 ---@param bufnr integer|nil
----@return table[] suggestions
-function M.analyze(bufnr)
+---@param callback fun(suggestions: table[])|nil
+---@return table[] suggestions from synchronous providers
+function M.analyze(bufnr, callback)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
 
   if state.is_ignoring() or not is_analysable(bufnr) then
+    if callback then
+      callback({})
+    end
     return {}
   end
 
-  local ok, result = pcall(function()
+  -- Supersede any request already in flight for this buffer.
+  local previous = M._requests[bufnr]
+  if previous then
+    previous.cancelled = true
+  end
+
+  local request = {
+    cancelled = false,
+    changedtick = vim.api.nvim_buf_get_changedtick(bufnr),
+  }
+  M._requests[bufnr] = request
+
+  local delivered = {}
+
+  local ok, err = pcall(function()
     local context = context_builder.capture(bufnr)
-    local suggestions = generator.generate(context)
-    -- Hide suggestions on lines a language server already reported, so the
-    -- user does not read the same problem twice.
-    return require("pair.integrations.lsp").suppress_overlapping(bufnr, suggestions)
+
+    generator.generate(context, function(gen_err, suggestions)
+      if gen_err then
+        notify_once("analyze", "analysis failed: " .. tostring(gen_err))
+        return
+      end
+
+      local function deliver()
+        -- Drop superseded requests and results that describe code the user has
+        -- already changed: the line numbers would point at the wrong text.
+        if request.cancelled or not vim.api.nvim_buf_is_valid(bufnr) then
+          return
+        end
+        if vim.api.nvim_buf_get_changedtick(bufnr) ~= request.changedtick then
+          return
+        end
+
+        local filtered =
+          require("pair.integrations.lsp").suppress_overlapping(bufnr, suggestions)
+        delivered = filtered
+        apply_result(bufnr, filtered)
+        if callback then
+          callback(filtered)
+        end
+      end
+
+      -- Provider callbacks may arrive on any thread/context; buffer and window
+      -- APIs must only be touched on the main loop.
+      if vim.in_fast_event() then
+        vim.schedule(deliver)
+      else
+        deliver()
+      end
+    end)
   end)
 
   if not ok then
-    notify_once("analyze", "analysis failed: " .. tostring(result))
+    notify_once("analyze", "analysis failed: " .. tostring(err))
     return {}
   end
 
-  state.set_suggestions(bufnr, result)
-  publish_diagnostics(bufnr, result)
-  ui.show_recommendations(result, bufnr)
-
-  return result
+  return delivered
 end
 
 ---@param bufnr integer
@@ -163,6 +227,10 @@ function M.detach(bufnr)
   if M._debouncers[bufnr] then
     M._debouncers[bufnr]:dispose()
     M._debouncers[bufnr] = nil
+  end
+  if M._requests[bufnr] then
+    M._requests[bufnr].cancelled = true
+    M._requests[bufnr] = nil
   end
   M._attached[bufnr] = nil
   state.cleanup_buffer(bufnr)

@@ -22,6 +22,10 @@ return {
     "lua",
   },
 
+  -- Suggestion sources, in priority order (ISS-014).
+  providers = { "rules" },
+  provider_timeout_ms = 1000,
+
   -- Analysis -----------------------------------------------------------
   analysis = {
     depth = "file", -- "buffer" | "file" | "project"

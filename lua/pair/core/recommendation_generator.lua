@@ -6,7 +6,7 @@
 -- `config`; both are fixed here.
 
 local config = require("pair.config")
-local rules = require("pair.core.rules")
+local providers = require("pair.providers")
 
 local M = {}
 
@@ -93,6 +93,11 @@ function M.format(suggestions)
     table.insert(out, {
       index = i,
       rule = s.rule or "R000",
+      -- Attribution must survive formatting: the panel shows which provider
+      -- produced each suggestion, and a dropped field made it anonymous.
+      provider = s.provider or "rules",
+      model = s.model,
+      fix = s.fix,
       title = s.title or "Suggestion",
       category = s.category or "best_practices",
       severity = s.severity or "info",
@@ -106,49 +111,119 @@ function M.format(suggestions)
   return out
 end
 
----Run every enabled rule against the context.
----@param context table
----@return table[] raw suggestions
-function M.collect(context)
+---Apply the ranking pipeline to raw suggestions.
+---@param raw table[]
+---@return table[]
+function M.pipeline(raw)
   local cfg = config.get()
-  local raw = {}
-
-  for _, rule in ipairs(rules.all) do
-    if not cfg._disabled_rules[rule.id] then
-      local ok, result = pcall(rule.run, context)
-      if ok then
-        extend(raw, result)
-      else
-        vim.schedule(function()
-          vim.notify(
-            string.format("pair.nvim: rule %s failed: %s", rule.id, tostring(result)),
-            vim.log.levels.WARN
-          )
-        end)
-      end
-    end
-  end
-
-  return raw
-end
-
----Full pipeline.
----@param context table
----@return table[] suggestions ready for display
-function M.generate(context)
-  if not context or not context.buffer then
-    return {}
-  end
-
-  local cfg = config.get()
-  local suggestions = M.collect(context)
-
-  suggestions = M.filter_by_confidence(suggestions, cfg.suggestions.minimum_confidence)
+  local suggestions = M.filter_by_confidence(raw, cfg.suggestions.minimum_confidence)
   suggestions = M.deduplicate(suggestions)
   suggestions = M.rank(suggestions, cfg.suggestions.priority)
   suggestions = M.truncate(suggestions, cfg.suggestions.max_count)
-
   return M.format(suggestions)
+end
+
+---Fan out to every enabled provider and merge the results (ISS-012, ISS-014).
+---
+---`callback` is always invoked exactly once. For synchronous providers it is
+---invoked before `collect` returns, which is what lets `generate()` keep a
+---meaningful return value for callers that do not pass a callback.
+---@param context table
+---@param callback fun(err: string|nil, raw: table[])
+function M.collect(context, callback)
+  local enabled = providers.enabled_for(context)
+
+  if #enabled == 0 then
+    callback(nil, {})
+    return
+  end
+
+  local raw = {}
+  local outstanding = #enabled
+  local done = false
+  local timers = {}
+
+  -- A provider that never calls back, calls back twice, or exceeds its timeout
+  -- must not stall or duplicate the whole cycle.
+  local function finish()
+    if done then
+      return
+    end
+    done = true
+    for _, timer in ipairs(timers) do
+      pcall(vim.fn.timer_stop, timer)
+    end
+    callback(nil, raw)
+  end
+
+  for _, provider in ipairs(enabled) do
+    local settled = false
+
+    local function settle(err, suggestions)
+      if settled or done then
+        return
+      end
+      settled = true
+
+      if not err then
+        for _, s in ipairs(suggestions or {}) do
+          s.provider = s.provider or provider.name
+          table.insert(raw, s)
+        end
+      end
+
+      outstanding = outstanding - 1
+      if outstanding == 0 then
+        finish()
+      end
+    end
+
+    local timeout = config.get().provider_timeout_ms
+    if timeout and timeout > 0 and not provider.synchronous then
+      table.insert(
+        timers,
+        vim.fn.timer_start(timeout, function()
+          if not settled then
+            pcall(provider.cancel)
+            settle("timeout", nil)
+          end
+        end)
+      )
+    end
+
+    local ok, err = pcall(provider.generate, context, settle)
+    if not ok then
+      settle(tostring(err), nil)
+    end
+  end
+end
+
+---Full pipeline.
+---
+---With no callback, returns the suggestions produced by synchronous providers
+---(the rule engine). With a callback, async providers deliver through it.
+---@param context table
+---@param callback fun(err: string|nil, suggestions: table[])|nil
+---@return table[] suggestions ready for display (empty if all providers are async)
+function M.generate(context, callback)
+  if not context or not context.buffer then
+    if callback then
+      callback(nil, {})
+    end
+    return {}
+  end
+
+  local result = {}
+
+  M.collect(context, function(err, raw)
+    local suggestions = err and {} or M.pipeline(raw)
+    result = suggestions
+    if callback then
+      callback(err, suggestions)
+    end
+  end)
+
+  return result
 end
 
 return M

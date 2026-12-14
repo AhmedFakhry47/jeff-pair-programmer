@@ -105,6 +105,11 @@ local function validate(cfg)
     cfg._disabled_rules[id] = true
   end
 
+  if type(cfg.providers) ~= "table" or #cfg.providers == 0 then
+    warn("providers must be a non-empty list, using { \"rules\" }")
+    cfg.providers = { "rules" }
+  end
+
   local valid_depth = { buffer = true, file = true, project = true }
   if not valid_depth[cfg.analysis.depth] then
     warn('analysis.depth must be "buffer", "file" or "project", using "%s"', defaults.analysis.depth)
