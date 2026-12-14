@@ -6,7 +6,9 @@ in a dedicated floating panel plus `vim.diagnostic` entries.
 
 > **Status:** working baseline. Suggestions are produced by local, rule-based
 > analysis — there is **no AI/LLM backend yet** and nothing leaves your machine.
-> See [PRD 002](../docs/prd/002-repository-remediation.md) for the roadmap.
+>
+> Product requirement documents and issue tickets are kept outside version
+> control (see `.gitignore`); this repository tracks source code only.
 
 ## Requirements
 
@@ -139,7 +141,9 @@ require("pair").setup({
 })
 ```
 
-See [docs/configuration.md](./docs/configuration.md) for every option.
+Every option is documented inline in
+[`lua/pair/config/default.lua`](./lua/pair/config/default.lua), and validated in
+[`lua/pair/config/init.lua`](./lua/pair/config/init.lua).
 
 ## LSP integration
 
@@ -170,6 +174,7 @@ rather than a mock.
 ```
 lua/pair/
   init.lua                    public API (setup/attach/detach/analyze/stop)
+  health.lua                  :checkhealth pair
   config/
     default.lua               pure defaults table (no vim.* calls)
     init.lua                  merge + validate + active config
@@ -183,10 +188,13 @@ lua/pair/
   ui/rendering_engine.lua     scratch-buffer float panel
   integrations/lsp.lua        LspAttach hooks, diagnostic merging
   skills/                     code_review, code_gen, linter
-  health.lua                  :checkhealth pair
 plugin/pair.lua               user commands (lazy; no require at load)
 tests/run.lua                 test entry point
+lua/tests/                    7 spec files + harness
 ```
+
+The public API is the set of functions in `lua/pair/init.lua`; each is annotated
+with LuaCATS types and covered by `make test`.
 
 ## Privacy
 

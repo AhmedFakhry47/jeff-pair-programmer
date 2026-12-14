@@ -5,10 +5,12 @@
 | Path | What it is | State |
 |------|------------|-------|
 | `neovim-pair-agent/` | Lua Neovim plugin — the working product | ✅ tested, runs |
-| `docs/` | PRDs, issues, architecture, API | ✅ reconciled with reality |
-| `src/`, `tests/`, `config/`, `scripts/` | JavaScript scaffolding | ❌ does not run — see [ISS-008](./docs/issues/008-js-workspace-toolchain-broken.md), [ISS-011](./docs/issues/011-decide-fate-of-src-workspace.md) |
+| `src/`, `tests/` | JavaScript scaffolding | ❌ does not run (ISS-008, ISS-011) |
 
-Start at the **[issue index](./docs/issues/README.md)**.
+> **Docs are not in this repository.** PRDs, issue tickets and agent tooling
+> live in `docs/` and `.pi/`, which are gitignored — this repo tracks source
+> code only. Ticket ids (`ISS-00x`) and defect ids (`D-xx`) below refer to that
+> local set; ask the maintainer for a copy if you need it.
 
 ## Requirements
 
@@ -41,16 +43,14 @@ Tests run **inside Neovim**, so they get the genuine `vim.*` API — there is no
 mock to keep in sync (decision AD-3).
 
 - **No assertion-free tests.** A test that would still pass if you replaced the
-  implementation with a no-op is worse than no test. This is a named risk in
-  [PRD 002 §11](./docs/prd/002-repository-remediation.md#11-risks--mitigations);
-  the JS suite already fell into it ([ISS-009](./docs/issues/009-vacuous-test-and-this-binding.md)).
+  implementation with a no-op is worse than no test. The JS suite already fell
+  into this (ISS-009): its only assertion sat inside a `setTimeout` with no
+  `done`, so it passed vacuously.
 - **Assert behaviour, not shape.** `expect.truthy(type(d.delay) == "function")`
   would have passed while `d:delay()` was broken (D-50). Call the thing.
 - Add the spec to the list in `tests/run.lua`.
 
 ### Code conventions
-
-From [PRD 002 §10](./docs/prd/002-repository-remediation.md#10-technical-considerations):
 
 - **AD-2 — call convention.** Core modules are dot-called with an explicit module
   table. **Never use `self` in a function defined with `.`** — that single
@@ -58,10 +58,10 @@ From [PRD 002 §10](./docs/prd/002-repository-remediation.md#10-technical-consid
   use metatables and colon-calls.
 - **No silent stubs.** A public function is either implemented or absent. Do not
   add `return {}` placeholders — that was the repository's original failure mode
-  ([ISS-006](./docs/issues/006-packaging-and-stub-code.md)).
+  (ISS-006: five analyzer functions that all returned `{}`).
 - **Never write into the user's buffer.** UI renders into its own scratch buffer
   from `nvim_create_buf(false, true)`. A regression test enforces this
-  ([ISS-005](./docs/issues/005-ui-panel-corrupts-user-buffer.md)).
+  (ISS-005: the original code opened a float over buffer `0`).
 - **Never map bare motions globally.** `j`, `k`, `[`, `]` and friends are
   buffer-local to the panel. A regression test asserts `maparg("j", "n") == ""`.
 - **Feature-detect every optional API.** Use `vim.uv or vim.loop`,
@@ -78,7 +78,7 @@ From [PRD 002 §10](./docs/prd/002-repository-remediation.md#10-technical-consid
 2. Register it in `rules.all` with the next `Rxxx` id.
 3. Add cases to `lua/tests/rules_spec.lua`, including a **false-positive guard**
    (e.g. R005 must not flag the identifier `retrieval` as `eval`).
-4. Document it in the rule tables in `README.md` and `docs/configuration.md`.
+4. Document it in the rule table in `neovim-pair-agent/README.md`.
 
 ## Documentation
 
@@ -86,12 +86,15 @@ From [PRD 002 §10](./docs/prd/002-repository-remediation.md#10-technical-consid
 "Planned" explicitly — do not write it in the present tense. Dead links to
 documents that were never written are a tracked defect class (D-42).
 
-Every command shown in a README should be executed by CI (PRD metric M5).
+Every command shown in a README should be executed by CI.
+
+Tracked docs are limited to `README.md` files, `CONTRIBUTING.md` and code
+comments. Anything longer-form belongs in the gitignored `docs/` tree.
 
 ## Issues and PRDs
 
-- Use [`docs/issues/issue-template.md`](./docs/issues/issue-template.md) and
-  [`docs/prd/prd-template.md`](./docs/prd/prd-template.md).
+- Use the templates in the local `docs/` tree (`issue-template.md`,
+  `prd-template.md`).
 - One ticket per coherent unit of work, not one per defect line.
 - A ticket is only `Resolved` when a **named automated test** asserts the fix.
   List the test case names under *Testing Plan*.
