@@ -125,57 +125,119 @@ end
 ---@param suggestions table[]
 ---@return string[] lines
 ---@return table[] highlights {line=0-indexed, hl=string}
-local function build_lines(suggestions)
+---Truncate to a display width, multibyte-safe, marking the cut with an
+---ellipsis so it is obvious that text is missing.
+---@param text string
+---@param width integer
+---@return string
+local function fit(text, width)
+  if width <= 1 then
+    return ""
+  end
+  if vim.fn.strdisplaywidth(text) <= width then
+    return text
+  end
+  -- strcharpart works in characters, so step back until the *display* width
+  -- fits; CJK and emoji are two cells wide.
+  local chars = vim.fn.strchars(text)
+  while chars > 0 do
+    local candidate = vim.fn.strcharpart(text, 0, chars) .. "…"
+    if vim.fn.strdisplaywidth(candidate) <= width then
+      return candidate
+    end
+    chars = chars - 1
+  end
+  return "…"
+end
+
+---Build the footer, degrading to shorter forms rather than being cut off.
+---The keybinding hint is the one line a new user cannot afford to lose.
+---@param any_fix boolean
+---@param width integer
+---@return string
+local function build_footer(any_fix, width)
+  local km = config.get().keymaps.panel
+  local action = any_fix and "apply" or "go to"
+
+  local variants = {
+    string.format(
+      "  %s %s  %s dismiss  %s/%s move  %s close",
+      km.accept,
+      action,
+      km.reject,
+      km.next,
+      km.prev,
+      km.close
+    ),
+    string.format("  %s %s  %s drop  %s%s move  %s close", km.accept, action, km.reject, km.next, km.prev, km.close),
+    string.format("  %s %s  %s drop  %s%s  %s close", km.accept, action, km.reject, km.next, km.prev, km.close),
+    string.format("%s %s %s drop %s%s %s quit", km.accept, action, km.reject, km.next, km.prev, km.close),
+    string.format("%s=%s %s=drop %s=quit", km.accept, action, km.reject, km.close),
+  }
+
+  for _, variant in ipairs(variants) do
+    if vim.fn.strdisplaywidth(variant) <= width then
+      return variant
+    end
+  end
+
+  return fit(variants[#variants], width)
+end
+
+---@param suggestions table[]
+---@param width integer usable text width inside the border
+---@return string[] lines
+---@return table[] highlights
+local function build_lines(suggestions, width)
   local lines, highlights = {}, {}
 
+  local function push(text, hl)
+    table.insert(lines, fit(text, width))
+    if hl then
+      table.insert(highlights, { line = #lines - 1, hl = hl })
+    end
+  end
+
   if #suggestions == 0 then
-    return { "", "  No suggestions. Keep going.", "" }, {}
+    return { "", fit("  No suggestions. Keep going.", width), "" }, {}
   end
 
   local any_fix = false
 
   for i, s in ipairs(suggestions) do
     local marker = (i == M.state.cursor) and ">" or " "
-    local icon = SEVERITY_ICON[s.severity] or "I"
-    -- A wrench marks suggestions that can actually be applied; the rest are
+    -- A star marks suggestions that can actually be applied; the rest are
     -- navigate-only, and the footer must not promise otherwise (ISS-013).
     local fixable = s.fix and "*" or " "
     if s.fix then
       any_fix = true
     end
-    local attribution = (s.provider and s.provider ~= "rules") and (" via " .. s.provider) or ""
-    table.insert(
-      lines,
-      string.format(
-        "%s%s[%s] %s  (%s, %d%%%s)",
-        marker,
-        fixable,
-        icon,
-        s.title,
-        s.rule,
-        math.floor((s.confidence or 0) * 100),
-        attribution
-      )
+
+    push(
+      string.format("%s%s[%s] %s", marker, fixable, SEVERITY_ICON[s.severity] or "I", s.title),
+      SEVERITY_HL[s.severity] or "DiagnosticInfo"
     )
-    table.insert(highlights, { line = #lines - 1, hl = SEVERITY_HL[s.severity] or "DiagnosticInfo" })
 
-    table.insert(lines, string.format("      line %d: %s", s.lnum, s.text))
-    table.insert(highlights, { line = #lines - 1, hl = "Comment" })
+    -- Metadata on its own line so a long title can never truncate away the
+    -- rule id or the confidence - which is what happened before.
+    local meta = string.format("      %s · %d%% · line %d", s.rule, math.floor((s.confidence or 0) * 100), s.lnum)
+    if s.provider and s.provider ~= "rules" then
+      meta = meta .. " · " .. s.provider
+    end
+    push(meta, "NonText")
 
-    if s.reason ~= "" then
-      table.insert(lines, string.format("      -> %s", s.reason))
-      table.insert(highlights, { line = #lines - 1, hl = "Comment" })
+    if s.text and s.text ~= "" then
+      push("      " .. s.text, "Comment")
+    end
+
+    if s.reason and s.reason ~= "" then
+      push("      -> " .. s.reason, "Comment")
     end
 
     table.insert(lines, "")
   end
 
-  local km = config.get().keymaps.panel
-  local action = any_fix and "apply (*)" or "go to"
-  table.insert(
-    lines,
-    string.format("  %s %s  %s dismiss  %s/%s move  %s close", km.accept, action, km.reject, km.next, km.prev, km.close)
-  )
+  table.insert(lines, build_footer(any_fix, width))
   table.insert(highlights, { line = #lines - 1, hl = "NonText" })
 
   return lines, highlights
@@ -184,7 +246,15 @@ end
 ---Redraw the panel contents from `M.state.suggestions`.
 function M.render()
   local buf = ensure_buffer()
-  local lines, highlights = build_lines(M.state.suggestions)
+
+  -- Usable text width inside the border. Fall back to the configured geometry
+  -- when the window is not open yet (render can precede open).
+  local width = geometry().width
+  if M.is_open() then
+    width = vim.api.nvim_win_get_width(M.state.win)
+  end
+
+  local lines, highlights = build_lines(M.state.suggestions, width)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)

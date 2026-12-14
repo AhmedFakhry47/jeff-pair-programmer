@@ -150,7 +150,11 @@ function M.debug_info()
   }
 end
 
-M.version = "1.0.0"
+-- 0.x deliberately: the plugin works and is CI-verified, but the eval corpus
+-- is small, there is no completion benchmark yet, and the interactive UI has
+-- only been exercised briefly. 1.0 should mean "the interfaces are stable and
+-- measured", which is not yet true.
+M.version = "0.1.0"
 
 return setmetatable(M, {
   __index = function(_, key)

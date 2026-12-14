@@ -223,3 +223,75 @@ describe("fixes", function()
     end)
   end)
 end)
+
+describe("panel rendering width", function()
+  local ui = require("pair.ui.rendering_engine")
+
+  ---@return string[] rendered lines
+  local function render_at(width_cols, lines_in)
+    pair.setup({
+      filetypes = { "javascript" },
+      ui = { auto_open = true, width = width_cols },
+    })
+    local bufnr = t.make_buffer(lines_in, "javascript")
+    pair.analyze(bufnr)
+    local rendered = vim.api.nvim_buf_get_lines(ui.state.buf, 0, -1, false)
+    local width = vim.api.nvim_win_get_width(ui.state.win)
+    ui.close()
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    return rendered, width
+  end
+
+  local SAMPLE = {
+    "function handleIncomingRequestPayload(request) {",
+    "  console.log('a very long debug line that will not fit in a narrow panel', request);",
+    "  if (request == null) { return; }",
+    "}",
+  }
+
+  it("never emits a line wider than the panel", function()
+    for _, cols in ipairs({ 24, 30, 40, 60, 100 }) do
+      local rendered, width = render_at(cols, SAMPLE)
+      for _, line in ipairs(rendered) do
+        expect.truthy(
+          vim.fn.strdisplaywidth(line) <= width,
+          string.format("at width %d a line was %d cells: %q", width, vim.fn.strdisplaywidth(line), line)
+        )
+      end
+    end
+    config.reset()
+  end)
+
+  it("marks truncated text with an ellipsis", function()
+    local rendered = render_at(30, SAMPLE)
+    local joined = table.concat(rendered, "\n")
+    expect.matches(joined, "…", "a cut must be visible, not silent")
+    config.reset()
+  end)
+
+  it("keeps the keybinding footer complete, even when narrow", function()
+    -- The footer is the one line a new user cannot afford to lose, so it
+    -- degrades to shorter forms rather than being cut.
+    for _, cols in ipairs({ 24, 30, 40, 80 }) do
+      local rendered = render_at(cols, SAMPLE)
+      local footer = rendered[#rendered]
+      expect.falsy(footer:match("…"), string.format("footer was truncated at width %d: %q", cols, footer))
+      -- Lua patterns have no alternation, so check the accepted wordings
+      -- separately rather than with a bogus "a|b" pattern.
+      expect.truthy(
+        footer:match("close") or footer:match("quit"),
+        string.format("the close key must always be shown, got %q at width %d", footer, cols)
+      )
+    end
+    config.reset()
+  end)
+
+  it("never truncates away the rule id or confidence", function()
+    local rendered = render_at(30, SAMPLE)
+    local joined = table.concat(rendered, "\n")
+    expect.matches(joined, "R001", "metadata lives on its own line so it survives")
+    expect.matches(joined, "%d+%%", "confidence must survive truncation")
+    config.reset()
+  end)
+end)

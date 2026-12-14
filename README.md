@@ -26,7 +26,11 @@ limits, and this README would rather say so than imply otherwise.
 make check    # lint + format + test (187 assertions) + smoke + eval
 ```
 
-Verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
+**v0.1.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
+
+Versioned 0.x on purpose: it works and is tested, but the eval corpus is small
+(4 files), there is no completion benchmark yet, and the interactive UI has had
+only light exercise. 1.0 should mean "interfaces stable and measured".
 
 ## Requirements
 
@@ -34,8 +38,8 @@ Verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
   0.11.3, stable and nightly. (`vim.system`, `vim.fs.joinpath` and
   `vim.list_slice` are used unguarded; 0.9 genuinely cannot run this.)
 - **No mandatory dependencies.**
-- Optional, feature-detected: `nvim-treesitter`, `telescope.nvim`,
-  `nvim-lspconfig`.
+- Optional, feature-detected: `nvim-treesitter` (better context), `nvim-lspconfig`
+  (diagnostic merging).
 - Optional, for the model features: [ollama](https://ollama.com).
 - Optional, for *training* the ranker only: [uv](https://docs.astral.sh/uv/).
   The plugin never needs Python at runtime — a test enforces that.
