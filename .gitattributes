@@ -1,0 +1,5 @@
+# Force text files to be LF
+*.js text
+*.json text
+*.md text
+*.html text
