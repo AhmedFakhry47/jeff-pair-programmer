@@ -79,6 +79,11 @@ mock to keep in sync (decision AD-3).
   (ISS-005: the original code opened a float over buffer `0`).
 - **Never map bare motions globally.** `j`, `k`, `[`, `]` and friends are
   buffer-local to the panel. A regression test asserts `maparg("j", "n") == ""`.
+- **`bufnr = 0` means the current buffer.** Never compare or index it
+  literally. This has now caused two separate bugs: state keyed under `0`
+  instead of the real handle, and a cursor lookup that failed its window check
+  and silently returned line 1 col 0 - inverting the completion prompt. Resolve
+  it at every public entry point.
 - **Know the version floor.** The minimum is **Neovim 0.10**, enforced in
   `lua/pair/init.lua` and by the CI matrix. `vim.system`, `vim.fs.joinpath`,
   `vim.uv` and `vim.list_slice` are all 0.10+ and are used unguarded. Do not

@@ -146,6 +146,61 @@ describe("cursor-centred capture", function()
     config.reset()
   end)
 
+  it("treats the last character as an append point in normal mode", function()
+    config.setup({ filetypes = { "python" } })
+    local bufnr = t.make_buffer({ "import json", "x = json." }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+
+    -- Normal mode, cursor on the final "." of line 2.
+    vim.api.nvim_win_set_cursor(0, { 2, 8 })
+    local cursor = context_builder.get_cursor(bufnr)
+
+    expect.equal(cursor.col, 9, "the insertion point is after the last character")
+
+    local built = prompt.build(context_builder.capture(bufnr), { model = "qwen2.5-coder:3b" })
+    expect.matches(built.prefix, "x = json%.$", "the whole line is prefix")
+    expect.equal(built.suffix, "", "nothing is left dangling in the suffix")
+
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("treats bufnr 0 as the current buffer (regression)", function()
+    -- `analyze(0)` once produced an inverted prompt: get_cursor compared 0 to
+    -- the window's real handle, failed, fell back to line 1 col 0, and the
+    -- whole file ended up in the FIM *suffix* with an empty prefix.
+    config.setup({ filetypes = { "python" } })
+    local bufnr = t.make_buffer({ "import json", "", "x = json." }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 3, 8 })
+
+    local explicit = context_builder.capture(bufnr)
+    local implicit = context_builder.capture(0)
+
+    expect.equal(implicit.bufnr, bufnr, "0 must resolve to the real handle")
+    expect.equal(implicit.window.cursor_lnum, explicit.window.cursor_lnum)
+    expect.equal(implicit.window.cursor_col, explicit.window.cursor_col)
+
+    local built = prompt.build(implicit, { model = "qwen2.5-coder:3b" })
+    expect.matches(built.prefix, "x = json%.$", "the code before the cursor is the prefix")
+    expect.equal(built.suffix, "", "nothing may be stranded in the suffix")
+
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("does not shift the cursor mid-line", function()
+    config.setup({ filetypes = { "python" } })
+    local bufnr = t.make_buffer({ "value = compute(x)" }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+
+    vim.api.nvim_win_set_cursor(0, { 1, 8 })
+    expect.equal(context_builder.get_cursor(bufnr).col, 8, "mid-line columns are untouched")
+
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
   it("clamps at the start and end of the buffer", function()
     config.setup({ filetypes = { "lua" }, analysis = { window_before = 50, window_after = 50 } })
     local bufnr = t.make_buffer({ "one", "two", "three" }, "lua")

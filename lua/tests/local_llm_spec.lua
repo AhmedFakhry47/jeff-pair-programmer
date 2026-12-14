@@ -35,18 +35,36 @@ local function stub(response, opts)
   return record
 end
 
+---Build a context. Lines are padded with a realistic preamble so the fixture
+---clears `min_context_chars` - these tests exercise request shape, and the
+---sparse-context guard has its own tests below.
 local function ctx(lines, cursor_lnum, cursor_col)
+  local padded = { "const fs = require('fs');", "const path = require('path');" }
+  local offset = #padded
+  for _, line in ipairs(lines) do
+    table.insert(padded, line)
+  end
   return {
     bufnr = 1,
     window = {
       start_lnum = 1,
-      end_lnum = #lines,
-      cursor_lnum = cursor_lnum or #lines,
+      end_lnum = #padded,
+      cursor_lnum = (cursor_lnum or #lines) + offset,
       cursor_col = cursor_col or 0,
-      lines = lines,
+      lines = padded,
     },
-    buffer = { lines = lines, line_count = #lines },
+    buffer = { lines = padded, line_count = #padded },
     metadata = { language = "javascript" },
+  }
+end
+
+---A deliberately sparse context, below the guard threshold.
+local function sparse_ctx(lines)
+  return {
+    bufnr = 1,
+    window = { start_lnum = 1, end_lnum = #lines, cursor_lnum = #lines, cursor_col = 0, lines = lines },
+    buffer = { lines = lines, line_count = #lines },
+    metadata = { language = "python" },
   }
 end
 
@@ -278,6 +296,45 @@ describe("local_llm provider", function()
       llm.prewarm()
       expect.equal(record.calls, 0)
       llm.request = nil
+    end)
+  end)
+
+  describe("sparse context", function()
+    it("asks nothing when there is almost no code", function()
+      enable()
+      local record = stub({ response = "import React from 'react';" })
+
+      -- A brand-new, essentially empty file. Observed before this guard: the
+      -- model confidently suggested JavaScript inside a .py file.
+      generator.generate(sparse_ctx({ "" }), function() end)
+      generator.generate(sparse_ctx({ "x = 1" }), function() end)
+
+      expect.equal(record.calls, 0, "no request may be made without real context")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("asks once there is enough context", function()
+      enable({ local_llm = { min_context_chars = 10 } })
+      local record = stub({ response = "ok" })
+
+      generator.generate(sparse_ctx({ "def load(path):", "    return json." }), function() end)
+
+      expect.equal(record.calls, 1)
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("anchors the prompt to the buffer language", function()
+      enable({ local_llm = { min_context_chars = 10 } })
+      local record = stub({ response = "ok" })
+
+      generator.generate(sparse_ctx({ "def load(path):", "    return json." }), function() end)
+
+      expect.matches(record.bodies[1].prompt, "# python", "a language hint keeps it in the right language")
+      llm.request = nil
+      config.reset()
     end)
   end)
 

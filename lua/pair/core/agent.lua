@@ -130,7 +130,11 @@ end
 ---@param callback fun(suggestions: table[])|nil
 ---@return table[] suggestions from synchronous providers
 function M.analyze(bufnr, callback)
-  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  -- `0` means the current buffer everywhere in the Neovim API; resolving it
+  -- here keeps request tracking and feedback keyed on the real handle.
+  if bufnr == nil or bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
 
   if state.is_ignoring() or not is_analysable(bufnr) then
     if callback then
@@ -248,7 +252,9 @@ end
 ---Attach the agent to a buffer. Idempotent.
 ---@param bufnr integer|nil
 function M.attach(bufnr)
-  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  if bufnr == nil or bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
   if not is_analysable(bufnr) or M._attached[bufnr] then
     return false
   end

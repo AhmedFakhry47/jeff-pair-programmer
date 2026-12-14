@@ -216,9 +216,16 @@ function M.generate(context, callback)
     return
   end
 
+  -- Too little context produces confident nonsense; say nothing instead.
+  if prompt_builder.context_size(context) < cfg.min_context_chars then
+    callback(nil, {})
+    return
+  end
+
   local built = prompt_builder.build(context, {
     model = cfg.model,
     max_tokens = cfg.max_prompt_tokens,
+    language = context.metadata and context.metadata.language,
   })
 
   if built.prompt == "" then

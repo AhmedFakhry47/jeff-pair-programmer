@@ -10,6 +10,19 @@ local uv = vim.uv
 
 local M = {}
 
+---Normalise a buffer handle. Throughout the Neovim API `0` means "the current
+---buffer", so comparing or indexing it literally silently misbehaves. This is
+---the same trap that hit state_manager (D-51); it is resolved here at every
+---entry point rather than only where it was first noticed.
+---@param bufnr integer|nil
+---@return integer
+local function resolve(bufnr)
+  if bufnr == nil or bufnr == 0 then
+    return vim.api.nvim_get_current_buf()
+  end
+  return bufnr
+end
+
 local EXT_TO_LANG = {
   js = "javascript",
   jsx = "javascriptreact",
@@ -30,7 +43,7 @@ local EXT_TO_LANG = {
 ---@param bufnr integer
 ---@return string
 function M.detect_language(bufnr)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   local ft = vim.api.nvim_get_option_value("filetype", { buf = bufnr })
   if ft and ft ~= "" then
     return ft
@@ -67,7 +80,7 @@ local ENCLOSING_TYPES = {
 ---@param cursor table|nil {line=1-indexed, col=0-indexed}
 ---@return table|nil nil when no parser is available
 function M.get_treesitter_info(bufnr, cursor)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   if not config.get().analysis.enable_treesitter then
     return nil
   end
@@ -128,11 +141,26 @@ end
 ---@param bufnr integer
 ---@return table {line=1-indexed, col=0-indexed}
 function M.get_cursor(bufnr)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   local win = vim.api.nvim_get_current_win()
   if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == bufnr then
     local pos = vim.api.nvim_win_get_cursor(win)
-    return { line = pos[1], col = pos[2] }
+    local line, col = pos[1], pos[2]
+
+    -- In insert mode the cursor sits *between* characters, so the column is
+    -- already the insertion point. In normal mode it sits *on* a character, and
+    -- when that character is the last on the line the user almost always means
+    -- "after it" - otherwise a completion request splits the final token and
+    -- the model is asked to fill a gap that does not exist
+    -- (`return json` | `.` instead of `return json.` | ``).
+    if not vim.fn.mode():match("^i") then
+      local text = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1]
+      if text and #text > 0 and col == #text - 1 then
+        col = #text
+      end
+    end
+
+    return { line = line, col = col }
   end
   return { line = 1, col = 0 }
 end
@@ -140,7 +168,7 @@ end
 ---@param bufnr integer
 ---@return table
 function M.capture_buffer(bufnr)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   local total = vim.api.nvim_buf_line_count(bufnr)
   local limit = config.get().analysis.max_lines
 
@@ -158,7 +186,7 @@ end
 ---@param bufnr integer
 ---@return table
 function M.capture_file(bufnr)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   local name = vim.api.nvim_buf_get_name(bufnr)
   local path = name ~= "" and vim.fn.fnamemodify(name, ":p") or ""
   local size = path ~= "" and vim.fn.getfsize(path) or -1
@@ -196,7 +224,7 @@ end
 ---@param bufnr integer
 ---@return table
 function M.capture_project(bufnr)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   local name = vim.api.nvim_buf_get_name(bufnr)
   local start = name ~= "" and vim.fn.fnamemodify(name, ":p:h") or nil
   local root, marker = M.find_project_root(start)
@@ -218,7 +246,7 @@ end
 ---@param cursor table {line=1-indexed, col=0-indexed}
 ---@return table
 function M.capture_window(bufnr, cursor)
-  bufnr = bufnr or 0
+  bufnr = resolve(bufnr)
   local analysis = config.get().analysis
   local total = vim.api.nvim_buf_line_count(bufnr)
 
@@ -249,7 +277,7 @@ end
 ---@param bufnr integer|nil defaults to the current buffer
 ---@return table context
 function M.capture(bufnr)
-  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  bufnr = resolve(bufnr)
 
   local depth = config.get().analysis.depth
   local cursor = M.get_cursor(bufnr)

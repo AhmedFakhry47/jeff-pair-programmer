@@ -101,9 +101,36 @@ function M.split_at_cursor(window)
   return table.concat(before, "\n"), table.concat(after, "\n")
 end
 
+---Comment syntax per language, used to anchor the prompt's language.
+local COMMENT = {
+  python = "#",
+  ruby = "#",
+  lua = "--",
+  javascript = "//",
+  javascriptreact = "//",
+  typescript = "//",
+  typescriptreact = "//",
+  go = "//",
+  rust = "//",
+  java = "//",
+}
+
+---Non-whitespace character count, used to decide whether there is enough
+---context to be worth asking a model about.
+---@param context table
+---@return integer
+function M.context_size(context)
+  local window = context.window
+  if not window then
+    return 0
+  end
+  local joined = table.concat(window.lines or {}, "")
+  return #(joined:gsub("%s", ""))
+end
+
 ---Build a FIM prompt for a context.
 ---@param context table
----@param opts table {model: string, max_tokens: integer}
+---@param opts table {model: string, max_tokens: integer, language: string}
 ---@return table { prompt, prefix, suffix, tokens, family, truncated }
 function M.build(context, opts)
   opts = opts or {}
@@ -126,6 +153,15 @@ function M.build(context, opts)
 
   local prefix, suffix = M.split_at_cursor(window)
   local truncated = false
+
+  -- FIM prompts carry no language signal, so a sparse buffer invites the model
+  -- to guess - and it guesses whatever is most common on the internet. One
+  -- comment line is cheap and keeps it in the right language.
+  local language = opts.language or (context.metadata and context.metadata.language)
+  local comment = language and COMMENT[language]
+  if comment then
+    prefix = string.format("%s %s\n%s", comment, language, prefix)
+  end
 
   if M.estimate_tokens(prefix) > prefix_budget then
     prefix = table.concat(trim_front(vim.split(prefix, "\n", { plain = true }), prefix_budget), "\n")

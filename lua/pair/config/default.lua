@@ -79,6 +79,10 @@ return {
     -- (~50 tok/s), not request overhead.
     max_tokens = 24,
     max_prompt_tokens = 1024,
+    -- Below this many non-whitespace characters around the cursor there is not
+    -- enough context to complete from, and the model invents something
+    -- plausible-but-wrong (famously, JavaScript in an empty .py file).
+    min_context_chars = 24,
     temperature = 0.1,
     stop = { "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|endoftext|>", "\n" },
     -- Not a calibrated probability - a placeholder until ISS-018 learns one.
