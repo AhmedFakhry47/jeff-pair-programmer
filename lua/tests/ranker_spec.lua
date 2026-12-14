@@ -136,7 +136,15 @@ describe("ranker", function()
     it("replaces confidence and records the prior", function()
       ranker.load(MODEL)
       local suggestions = {
-        { rule = "R004", provider = "rules", category = "best_practices", severity = "warning", confidence = 0.7, lnum = 10, text = "if (a == b) {}" },
+        {
+          rule = "R004",
+          provider = "rules",
+          category = "best_practices",
+          severity = "warning",
+          confidence = 0.7,
+          lnum = 10,
+          text = "if (a == b) {}",
+        },
       }
 
       ranker.apply(suggestions, { lang = "javascript", buffer_lines = 100 })
@@ -175,7 +183,6 @@ describe("ranker", function()
       local bufnr = t.make_buffer({ "console.log(1);", "if (a == b) {}" }, "javascript")
       local context = require("pair.core.context_builder").capture(bufnr)
 
-      local raw = generator.collect and {} or {}
       local suggestions = generator.generate(context)
       ranker.apply(suggestions, { lang = "javascript" })
 

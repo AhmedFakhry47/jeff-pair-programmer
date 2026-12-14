@@ -3,9 +3,6 @@
 
 local defaults = require("pair.config.default")
 
--- `vim.islist` landed in 0.10; keep 0.9 working.
-local islist = vim.islist or vim.tbl_islist
-
 local Config = {}
 
 -- Active configuration. Starts as a copy of the defaults so that reading the
@@ -25,7 +22,7 @@ local function merge(base, override)
   local out = vim.deepcopy(base)
   for key, value in pairs(override) do
     local current = out[key]
-    if type(value) == "table" and type(current) == "table" and not islist(value) then
+    if type(value) == "table" and type(current) == "table" and not vim.islist(value) then
       out[key] = merge(current, value)
     else
       out[key] = vim.deepcopy(value)
@@ -91,7 +88,10 @@ local function validate(cfg)
 
   local conf = cfg.suggestions.minimum_confidence
   if type(conf) ~= "number" or conf < 0 or conf > 1 then
-    warn("suggestions.minimum_confidence must be within [0,1], using %s", tostring(defaults.suggestions.minimum_confidence))
+    warn(
+      "suggestions.minimum_confidence must be within [0,1], using %s",
+      tostring(defaults.suggestions.minimum_confidence)
+    )
     cfg.suggestions.minimum_confidence = defaults.suggestions.minimum_confidence
   end
 
@@ -106,7 +106,7 @@ local function validate(cfg)
   end
 
   if type(cfg.providers) ~= "table" or #cfg.providers == 0 then
-    warn("providers must be a non-empty list, using { \"rules\" }")
+    warn('providers must be a non-empty list, using { "rules" }')
     cfg.providers = { "rules" }
   end
 

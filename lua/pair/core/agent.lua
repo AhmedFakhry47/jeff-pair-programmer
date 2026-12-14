@@ -103,7 +103,7 @@ local function feedback_extra(bufnr)
     lang = vim.api.nvim_get_option_value("filetype", { buf = bufnr }),
     buffer_lines = vim.api.nvim_buf_line_count(bufnr),
     path = vim.api.nvim_buf_get_name(bufnr),
-    shown_ms = M._shown_at[bufnr] and (vim.uv or vim.loop).hrtime() / 1e6 - M._shown_at[bufnr] or nil,
+    shown_ms = M._shown_at[bufnr] and vim.uv.hrtime() / 1e6 - M._shown_at[bufnr] or nil,
   }
 end
 
@@ -118,7 +118,7 @@ local function apply_result(bufnr, suggestions)
   state.set_suggestions(bufnr, suggestions)
   publish_diagnostics(bufnr, suggestions)
   ui.show_recommendations(suggestions, bufnr)
-  M._shown_at[bufnr] = (vim.uv or vim.loop).hrtime() / 1e6
+  M._shown_at[bufnr] = vim.uv.hrtime() / 1e6
 end
 
 ---Analyse a buffer now (bypasses the debouncer).
@@ -156,10 +156,22 @@ function M.analyze(bufnr, callback)
   local ok, err = pcall(function()
     local context = context_builder.capture(bufnr)
 
-    generator.generate(context, function(gen_err, suggestions)
+    generator.generate(context, function(gen_err, suggestions, provider_errors)
       if gen_err then
         notify_once("analyze", "analysis failed: " .. tostring(gen_err))
         return
+      end
+
+      -- A provider that refused or failed must say so once, rather than
+      -- leaving the user wondering why no suggestions appeared.
+      for _, failure in ipairs(provider_errors or {}) do
+        if failure.err ~= "cancelled" and failure.err ~= "timeout" then
+          notify_once(
+            "provider:" .. failure.provider .. ":" .. tostring(failure.err),
+            string.format("provider '%s': %s", failure.provider, tostring(failure.err)),
+            vim.log.levels.WARN
+          )
+        end
       end
 
       -- Stamp each suggestion with the tick it was computed against, so an
@@ -182,8 +194,7 @@ function M.analyze(bufnr, callback)
         -- before anything is filtered or displayed (ISS-018).
         ranker.apply(suggestions, feedback_extra(bufnr))
 
-        local filtered =
-          require("pair.integrations.lsp").suppress_overlapping(bufnr, suggestions)
+        local filtered = require("pair.integrations.lsp").suppress_overlapping(bufnr, suggestions)
         delivered = filtered
         apply_result(bufnr, filtered)
         if callback then
@@ -316,8 +327,7 @@ function M.apply_fix(bufnr, fix)
     end_col = #(vim.api.nvim_buf_get_lines(bufnr, end_row, end_row + 1, false)[1] or "")
   end
 
-  local ok, err =
-    pcall(vim.api.nvim_buf_set_text, bufnr, start_row, start_col, end_row, end_col, fix.replacement)
+  local ok, err = pcall(vim.api.nvim_buf_set_text, bufnr, start_row, start_col, end_row, end_col, fix.replacement)
 
   if not ok then
     return false, tostring(err)
@@ -341,10 +351,7 @@ function M.accept()
     -- the recorded columns would land on different text.
     local tick = vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_get_changedtick(bufnr) or nil
     if suggestion.changedtick and tick and suggestion.changedtick ~= tick then
-      vim.notify(
-        "pair.nvim: buffer changed since this suggestion was made - re-run :PairAnalyze",
-        vim.log.levels.WARN
-      )
+      vim.notify("pair.nvim: buffer changed since this suggestion was made - re-run :PairAnalyze", vim.log.levels.WARN)
       ui.remove(index)
       return
     end

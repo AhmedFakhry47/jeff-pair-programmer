@@ -2,13 +2,9 @@
 
 local M = {}
 
--- 0.10 renamed `vim.health.report_*` to `vim.health.*`.
-local health = vim.health or {}
-local ok_fn = health.ok or health.report_ok
-local warn_fn = health.warn or health.report_warn
-local error_fn = health.error or health.report_error
-local info_fn = health.info or health.report_info
-local start_fn = health.start or health.report_start
+local health = vim.health
+local ok_fn, warn_fn, error_fn = health.ok, health.warn, health.error
+local info_fn, start_fn = health.info, health.start
 
 ---`:checkhealth` runs inside its own scratch buffer, so "the current buffer"
 ---would always be the health report. Resolve the most relevant real file
@@ -46,10 +42,10 @@ function M.check()
   start_fn("pair.nvim")
 
   -- Neovim version -----------------------------------------------------
-  if vim.fn.has("nvim-0.9") == 1 then
+  if vim.fn.has("nvim-0.10") == 1 then
     ok_fn("Neovim " .. tostring(vim.version()))
   else
-    error_fn("Neovim >= 0.9 is required")
+    error_fn("Neovim >= 0.10 is required")
     return
   end
 
@@ -74,7 +70,13 @@ function M.check()
   info_fn(string.format("debounce delay: %dms", cfg.delay_ms))
   info_fn(string.format("analysis depth: %s (max %d lines)", cfg.analysis.depth, cfg.analysis.max_lines))
   info_fn(string.format("filetypes: %s", table.concat(cfg.filetypes, ", ")))
-  info_fn(string.format("min confidence: %.2f, max suggestions: %d", cfg.suggestions.minimum_confidence, cfg.suggestions.max_count))
+  info_fn(
+    string.format(
+      "min confidence: %.2f, max suggestions: %d",
+      cfg.suggestions.minimum_confidence,
+      cfg.suggestions.max_count
+    )
+  )
 
   -- Current buffer -----------------------------------------------------
   start_fn("current buffer")
@@ -91,7 +93,12 @@ function M.check()
     elseif agent.is_supported_filetype(bufnr) then
       ok_fn(string.format("%s: filetype '%s' is supported", label, ft))
       if agent.is_attached(bufnr) then
-        ok_fn(string.format("agent is attached (%d suggestion(s))", #require("pair.core.state_manager").get_suggestions(bufnr)))
+        ok_fn(
+          string.format(
+            "agent is attached (%d suggestion(s))",
+            #require("pair.core.state_manager").get_suggestions(bufnr)
+          )
+        )
       else
         info_fn("agent is not attached yet - it attaches on BufEnter")
       end
@@ -138,10 +145,14 @@ function M.check()
     info_fn("disabled - using hand-written confidences")
   elseif ranker.is_loaded() then
     local metrics = (ranker.model().metrics or {})
-    ok_fn(string.format(
-      "loaded: %d records, held-out AUC %s vs baseline %s",
-      metrics.records or 0, tostring(metrics.held_out_auc), tostring(metrics.baseline_auc)
-    ))
+    ok_fn(
+      string.format(
+        "loaded: %d records, held-out AUC %s vs baseline %s",
+        metrics.records or 0,
+        tostring(metrics.held_out_auc),
+        tostring(metrics.baseline_auc)
+      )
+    )
   else
     info_fn(string.format("no model at %s - using hand-written confidences", ranker.path()))
     info_fn("train one with: cd tools && uv run pair-ranker train")

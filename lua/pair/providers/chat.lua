@@ -155,19 +155,25 @@ function M.send(messages, on_chunk, on_done)
 
   local trimmed = M.trim_history(messages, chat_cfg.max_history_tokens)
 
-  M._inflight = (M.request or curl_stream)(cfg.endpoint .. "/api/chat", {
-    model = chat_cfg.model or cfg.model,
-    messages = trimmed,
-    stream = true,
-    keep_alive = cfg.keep_alive,
-    options = {
-      temperature = chat_cfg.temperature,
-      num_predict = chat_cfg.max_tokens,
+  M._inflight = (M.request or curl_stream)(
+    cfg.endpoint .. "/api/chat",
+    {
+      model = chat_cfg.model or cfg.model,
+      messages = trimmed,
+      stream = true,
+      keep_alive = cfg.keep_alive,
+      options = {
+        temperature = chat_cfg.temperature,
+        num_predict = chat_cfg.max_tokens,
+      },
     },
-  }, { timeout_ms = chat_cfg.timeout_ms }, on_chunk, function(stream_err)
-    M._inflight = nil
-    on_done(stream_err)
-  end)
+    { timeout_ms = chat_cfg.timeout_ms },
+    on_chunk,
+    function(stream_err)
+      M._inflight = nil
+      on_done(stream_err)
+    end
+  )
 end
 
 function M.cancel()

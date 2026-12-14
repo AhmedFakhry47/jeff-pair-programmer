@@ -6,20 +6,9 @@
 
 local config = require("pair.config")
 
--- `vim.uv` is the 0.10+ name for `vim.loop`.
-local uv = vim.uv or vim.loop
+local uv = vim.uv
 
 local M = {}
-
--- `vim.lsp.get_clients` replaced `get_active_clients` in 0.10.
-local function lsp_clients(bufnr)
-  local getter = vim.lsp.get_clients or vim.lsp.get_active_clients
-  local ok, clients = pcall(getter, { bufnr = bufnr })
-  if ok and clients then
-    return clients
-  end
-  return {}
-end
 
 local EXT_TO_LANG = {
   js = "javascript",

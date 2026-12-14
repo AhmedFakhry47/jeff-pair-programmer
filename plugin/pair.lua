@@ -64,7 +64,9 @@ command("PairFeedback", function()
   vim.notify(
     string.format(
       "pair.nvim feedback\n  enabled: %s\n  path: %s\n  records: %d",
-      tostring(enabled), feedback.path(), feedback.count()
+      tostring(enabled),
+      feedback.path(),
+      feedback.count()
     ),
     vim.log.levels.INFO
   )

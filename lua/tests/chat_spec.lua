@@ -60,9 +60,11 @@ local function stub(chunks, opts)
     end
 
     on_done(nil)
-    return { kill = function()
-      record.killed = true
-    end }
+    return {
+      kill = function()
+        record.killed = true
+      end,
+    }
   end
 
   return record
@@ -171,15 +173,23 @@ describe("chat", function()
     it("retains prior turns for follow-ups", function()
       enable()
       chat.reset()
-      local record = stub({ "first answer" })
+      stub({ "first answer" })
 
       chat.open()
       chat.send("first question", nil)
-      stub({ "second answer" })
+
+      -- Re-stub so we can inspect exactly what the SECOND request carried.
+      local second = stub({ "second answer" })
       chat.send("second question", nil)
 
-      local sent = provider.request and nil
-      -- The second call must include the first exchange.
+      -- The follow-up request must replay the earlier exchange to the model,
+      -- not just keep it in local state.
+      local sent = second.bodies[1].messages
+      expect.equal(sent[1].role, "system")
+      expect.equal(sent[2].content, "first question")
+      expect.equal(sent[3].content, "first answer")
+      expect.equal(sent[4].content, "second question")
+
       expect.truthy(#chat.state.messages >= 5, "system + 2 user + 2 assistant")
       expect.equal(chat.state.messages[2].content, "first question")
       expect.equal(chat.state.messages[3].content, "first answer")

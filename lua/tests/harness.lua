@@ -60,12 +60,7 @@ end
 
 function M.expect.equal(actual, expected, label)
   if actual ~= expected then
-    fail(
-      "expected %s, got %s%s",
-      vim.inspect(expected),
-      vim.inspect(actual),
-      label and (" (" .. label .. ")") or ""
-    )
+    fail("expected %s, got %s%s", vim.inspect(expected), vim.inspect(actual), label and (" (" .. label .. ")") or "")
   end
 end
 

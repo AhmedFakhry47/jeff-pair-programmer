@@ -7,7 +7,6 @@ local config = require("pair.config")
 local feedback = require("pair.core.feedback")
 local pair = require("pair")
 local agent = require("pair.core.agent")
-local ui = require("pair.ui.rendering_engine")
 
 local TMP = vim.fn.tempname() .. "-feedback.jsonl"
 
@@ -196,9 +195,9 @@ describe("feedback", function()
         feedback.flush()
       end
 
-      local stat = (vim.uv or vim.loop).fs_stat(TMP)
+      local stat = vim.uv.fs_stat(TMP)
       expect.truthy(stat, "a current log exists")
-      expect.truthy((vim.uv or vim.loop).fs_stat(TMP .. ".old"), "the previous log was rotated")
+      expect.truthy(vim.uv.fs_stat(TMP .. ".old"), "the previous log was rotated")
 
       feedback.clear()
       config.reset()

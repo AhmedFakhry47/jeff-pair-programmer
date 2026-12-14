@@ -266,9 +266,7 @@ end
 ---@return string detail
 function M.probe()
   local cfg = config.get().local_llm
-  local ok = os.execute(
-    string.format("curl --silent --max-time 2 %s/api/version > /dev/null 2>&1", cfg.endpoint)
-  )
+  local ok = os.execute(string.format("curl --silent --max-time 2 %s/api/version > /dev/null 2>&1", cfg.endpoint))
   -- os.execute returns true/0 depending on Lua version.
   local reachable = ok == true or ok == 0
   return reachable, reachable and (cfg.endpoint .. " reachable") or (cfg.endpoint .. " not reachable")

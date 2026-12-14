@@ -9,7 +9,7 @@
 
 local config = require("pair.config")
 
-local uv = vim.uv or vim.loop
+local uv = vim.uv
 
 local M = {}
 

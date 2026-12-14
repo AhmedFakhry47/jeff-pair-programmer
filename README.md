@@ -17,7 +17,7 @@ make check    # lint + format + test + smoke + eval
 
 ## Requirements
 
-- Neovim **0.9+** (tested on 0.12)
+- Neovim **0.10+** (tested on 0.10.4, 0.11.3, stable, nightly, 0.12)
 - No mandatory dependencies.
 - Optional, feature-detected: `nvim-treesitter`, `telescope.nvim`, `nvim-lspconfig`.
 

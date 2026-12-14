@@ -26,7 +26,11 @@ local function stub(response, opts)
     else
       callback(opts.err, response)
     end
-    return { kill = function() record.killed = true end }
+    return {
+      kill = function()
+        record.killed = true
+      end,
+    }
   end
   return record
 end
@@ -231,12 +235,16 @@ describe("local_llm provider", function()
       enable({ local_llm = { endpoint = "http://evil.example.com:11434" } })
       local record = stub({ response = "x" })
 
-      local err
-      generator.generate(ctx({ "secret_token = 'abc'", "" }, 2), function(e)
-        err = e
+      local reported
+      generator.generate(ctx({ "secret_token = 'abc'", "" }, 2), function(_, _, errors)
+        reported = (errors or {})[1]
       end)
 
       expect.equal(record.calls, 0, "no request may be made to a remote host")
+      expect.truthy(reported, "the refusal must be surfaced, not silent")
+      expect.equal(reported.provider, "local_llm")
+      expect.matches(reported.err, "non%-local host", "the refusal must say why")
+      expect.matches(reported.err, "allow_remote", "and how to override it deliberately")
       llm.request = nil
       config.reset()
     end)

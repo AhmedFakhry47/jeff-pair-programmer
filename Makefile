@@ -35,18 +35,26 @@ smoke:
 	fi
 	@echo "ok: loads clean, agent running, checkhealth passes"
 
-## Static analysis (skipped when luacheck is absent).
+## Static analysis. Skipped locally when absent, but NEVER skipped in CI:
+## five CI runs failed on lint while `make check` printed "skipping" locally,
+## which is exactly how the breakage went unnoticed.
 lint:
 	@if command -v luacheck >/dev/null 2>&1; then \
 		luacheck lua plugin tests; \
+	elif [ -n "$$CI" ]; then \
+		echo "luacheck missing in CI - refusing to skip"; exit 1; \
 	else \
-		echo "luacheck not installed - skipping (brew install luarocks && luarocks install luacheck)"; \
+		echo "luacheck not installed - skipping. Install (must be Lua 5.1/LuaJIT):"; \
+		echo "  brew install luajit luarocks"; \
+		echo "  luarocks --lua-dir=/opt/homebrew/opt/luajit --lua-version=5.1 install luacheck"; \
 	fi
 
-## Formatting check (skipped when stylua is absent).
+## Formatting check. Same CI rule as lint.
 format:
 	@if command -v stylua >/dev/null 2>&1; then \
 		stylua --check lua plugin tests; \
+	elif [ -n "$$CI" ]; then \
+		echo "stylua missing in CI - refusing to skip"; exit 1; \
 	else \
 		echo "stylua not installed - skipping (brew install stylua)"; \
 	fi

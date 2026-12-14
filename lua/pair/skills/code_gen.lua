@@ -42,7 +42,11 @@ function M.execute(args)
   if not set then
     return {
       ok = false,
-      error = string.format("no templates for language '%s' (have: %s)", tostring(language), table.concat(M.languages(), ", ")),
+      error = string.format(
+        "no templates for language '%s' (have: %s)",
+        tostring(language),
+        table.concat(M.languages(), ", ")
+      ),
     }
   end
 

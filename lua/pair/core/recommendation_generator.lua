@@ -141,6 +141,7 @@ function M.collect(context, callback)
   end
 
   local raw = {}
+  local errors = {}
   local outstanding = #enabled
   local done = false
   local timers = {}
@@ -155,7 +156,10 @@ function M.collect(context, callback)
     for _, timer in ipairs(timers) do
       pcall(vim.fn.timer_stop, timer)
     end
-    callback(nil, raw)
+    -- Errors are reported alongside results rather than replacing them: one
+    -- provider failing must not discard another's suggestions, but it must not
+    -- be silent either.
+    callback(nil, raw, errors)
   end
 
   for _, provider in ipairs(enabled) do
@@ -167,7 +171,9 @@ function M.collect(context, callback)
       end
       settled = true
 
-      if not err then
+      if err then
+        table.insert(errors, { provider = provider.name, err = err })
+      else
         for _, s in ipairs(suggestions or {}) do
           s.provider = s.provider or provider.name
           table.insert(raw, s)
@@ -207,23 +213,23 @@ end
 ---With no callback, returns the suggestions produced by synchronous providers
 ---(the rule engine). With a callback, async providers deliver through it.
 ---@param context table
----@param callback fun(err: string|nil, suggestions: table[])|nil
+---@param callback fun(err: string|nil, suggestions: table[], errors: table[])|nil
 ---@return table[] suggestions ready for display (empty if all providers are async)
 function M.generate(context, callback)
   if not context or not context.buffer then
     if callback then
-      callback(nil, {})
+      callback(nil, {}, {})
     end
     return {}
   end
 
   local result = {}
 
-  M.collect(context, function(err, raw)
+  M.collect(context, function(err, raw, errors)
     local suggestions = err and {} or M.pipeline(raw)
     result = suggestions
     if callback then
-      callback(err, suggestions)
+      callback(err, suggestions, errors or {})
     end
   end)
 

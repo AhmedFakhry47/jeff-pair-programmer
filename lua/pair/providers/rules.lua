@@ -38,10 +38,7 @@ function M.generate(context, callback)
       else
         -- One broken rule must not lose the others' findings.
         vim.schedule(function()
-          vim.notify(
-            string.format("pair.nvim: rule %s failed: %s", rule.id, tostring(result)),
-            vim.log.levels.WARN
-          )
+          vim.notify(string.format("pair.nvim: rule %s failed: %s", rule.id, tostring(result)), vim.log.levels.WARN)
         end)
       end
     end

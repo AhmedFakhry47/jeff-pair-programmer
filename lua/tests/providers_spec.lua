@@ -39,7 +39,16 @@ local function fake_provider(name, suggestions, delay_ms, opts)
 end
 
 local function suggestion(rule, lnum)
-  return { rule = rule, title = rule, category = "style", severity = "info", confidence = 0.9, lnum = lnum, text = "x", reason = "r" }
+  return {
+    rule = rule,
+    title = rule,
+    category = "style",
+    severity = "info",
+    confidence = 0.9,
+    lnum = lnum,
+    text = "x",
+    reason = "r",
+  }
 end
 
 local function ctx()
@@ -142,9 +151,12 @@ describe("async pipeline", function()
     end)
 
     expect.equal(#immediate, 0, "async providers return nothing synchronously")
-    expect.truthy(t.wait_for(500, function()
-      return got ~= nil
-    end), "callback should fire")
+    expect.truthy(
+      t.wait_for(500, function()
+        return got ~= nil
+      end),
+      "callback should fire"
+    )
     expect.equal(#got, 1)
 
     providers.unregister("slow")
@@ -161,9 +173,12 @@ describe("async pipeline", function()
       finished = true
     end)
 
-    expect.truthy(t.wait_for(600, function()
-      return finished
-    end), "the timeout must settle the cycle")
+    expect.truthy(
+      t.wait_for(600, function()
+        return finished
+      end),
+      "the timeout must settle the cycle"
+    )
 
     providers.unregister("silent")
     config.reset()
@@ -235,7 +250,12 @@ describe("sidecar boundary (ISS-022)", function()
           local content = fd:read("*a")
           fd:close()
           -- Comments legitimately mention the CLI; executable references do not.
-          for _, pattern in ipairs({ 'vim%.system%([^)]*"python', 'vim%.system%([^)]*"uv"', 'os%.execute%([^)]*python', 'io%.popen%([^)]*python' }) do
+          for _, pattern in ipairs({
+            'vim%.system%([^)]*"python',
+            'vim%.system%([^)]*"uv"',
+            "os%.execute%([^)]*python",
+            "io%.popen%([^)]*python",
+          }) do
             if content:match(pattern) then
               table.insert(offenders, vim.fn.fnamemodify(file, ":t") .. " -> " .. pattern)
             end
@@ -248,7 +268,8 @@ describe("sidecar boundary (ISS-022)", function()
   end)
 
   it("the ranker reads data, it does not execute anything", function()
-    local fd = io.open(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/pair/core/ranker.lua", "r")
+    local fd =
+      io.open(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/pair/core/ranker.lua", "r")
     local content = fd:read("*a")
     fd:close()
     expect.falsy(content:match("vim%.system"), "ranker must not spawn processes")

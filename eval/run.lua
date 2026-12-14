@@ -254,8 +254,15 @@ if args.baseline then
     for _, metric in ipairs({ "precision", "recall", "f1" }) do
       local drop = base[metric] - report[metric]
       if drop > args.tolerance then
-        say(string.format("\nFAIL: %s regressed %.4f -> %.4f (tolerance %.4f)",
-          metric, base[metric], report[metric], args.tolerance))
+        say(
+          string.format(
+            "\nFAIL: %s regressed %.4f -> %.4f (tolerance %.4f)",
+            metric,
+            base[metric],
+            report[metric],
+            args.tolerance
+          )
+        )
         failed = true
       end
     end

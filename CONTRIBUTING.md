@@ -18,13 +18,20 @@ git history if ever needed.
 
 ## Requirements
 
-- **Neovim 0.9+** (0.12 recommended)
+- **Neovim 0.10+** (0.12 recommended)
 - Optional: `luacheck`, `stylua` (the Makefile skips them when absent)
 
 ```bash
-brew install neovim stylua
-brew install luarocks && luarocks install luacheck
+brew install neovim stylua luajit luarocks
+# luacheck MUST be installed against Lua 5.1/LuaJIT - the Lua 5.5 build fails
+# to load at runtime.
+luarocks --lua-dir=/opt/homebrew/opt/luajit --lua-version=5.1 install luacheck
+export PATH="$HOME/.luarocks/bin:$PATH"
 ```
+
+`make lint` and `make format` skip with a notice when the tools are missing
+locally, but **fail hard when `CI` is set**. Skipping silently is how five
+consecutive red CI runs went unnoticed while `make check` looked green.
 
 No Node, no npm, no package manager of any kind.
 
@@ -72,10 +79,14 @@ mock to keep in sync (decision AD-3).
   (ISS-005: the original code opened a float over buffer `0`).
 - **Never map bare motions globally.** `j`, `k`, `[`, `]` and friends are
   buffer-local to the panel. A regression test asserts `maparg("j", "n") == ""`.
-- **Feature-detect every optional API.** Use `vim.uv or vim.loop`,
-  `vim.islist or vim.tbl_islist`, `vim.lsp.get_clients or vim.lsp.get_active_clients`.
-  Check the function exists before calling it — several defects were calls to
-  functions that never existed in any Neovim version (D-24, D-25, D-30, D-34, D-35).
+- **Know the version floor.** The minimum is **Neovim 0.10**, enforced in
+  `lua/pair/init.lua` and by the CI matrix. `vim.system`, `vim.fs.joinpath`,
+  `vim.uv` and `vim.list_slice` are all 0.10+ and are used unguarded. Do not
+  add compatibility shims for 0.9 — CI proved the suite cannot run there, and a
+  false compatibility claim is worse than a stated floor.
+- **Feature-detect genuinely optional APIs** (Treesitter parsers, Telescope,
+  LSP servers). Several original defects were calls to functions that never
+  existed in any version (D-24, D-25, D-30, D-34, D-35).
 - **Guard user callbacks with `pcall`** and notify once per session, never once
   per keystroke.
 

@@ -101,9 +101,9 @@ describe("context_builder", function()
     end
     local bufnr = t.make_buffer(lines, "lua")
 
-    local started = vim.uv and vim.uv.hrtime() or vim.loop.hrtime()
+    local started = vim.uv.hrtime()
     context_builder.capture(bufnr)
-    local elapsed_ms = ((vim.uv or vim.loop).hrtime() - started) / 1e6
+    local elapsed_ms = (vim.uv.hrtime() - started) / 1e6
 
     expect.truthy(elapsed_ms < 50, string.format("capture took %.2fms, budget is 50ms", elapsed_ms))
 

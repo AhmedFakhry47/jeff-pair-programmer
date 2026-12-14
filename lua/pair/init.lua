@@ -6,7 +6,10 @@
 -- `require("pair")` always errored. Submodules are now lazy-required so that
 -- loading this file is cheap and cannot fail.
 
-local MIN_NVIM = { 0, 9, 0 }
+-- 0.10 is the floor because vim.system(), vim.fs.joinpath() and
+-- vim.list_slice() are load-bearing for the async provider design. CI verified
+-- that 0.9.5 could not run the suite; claiming 0.9 support was false.
+local MIN_NVIM = { 0, 10, 0 }
 
 local M = {}
 
@@ -18,13 +21,7 @@ local function check_version()
   if vim.fn.has(string.format("nvim-%d.%d", MIN_NVIM[1], MIN_NVIM[2])) == 1 then
     return true, nil
   end
-  return false,
-    string.format(
-      "pair.nvim requires Neovim >= %d.%d.%d",
-      MIN_NVIM[1],
-      MIN_NVIM[2],
-      MIN_NVIM[3]
-    )
+  return false, string.format("pair.nvim requires Neovim >= %d.%d.%d", MIN_NVIM[1], MIN_NVIM[2], MIN_NVIM[3])
 end
 
 -- Lazily exposed submodules: `pair.core`, `pair.ui`, ... resolve on first use.

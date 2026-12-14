@@ -1,7 +1,7 @@
 -- State Manager.
 -- Session state, per-buffer tracking and accept/reject statistics.
 
-local uv = vim.uv or vim.loop
+local uv = vim.uv
 
 local M = {}
 

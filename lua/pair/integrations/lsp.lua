@@ -14,12 +14,10 @@ local M = {}
 M._augroup = nil
 M._clients = {}
 
----Version-safe client lookup.
 ---@param filter table|nil
 ---@return table[]
 function M.get_clients(filter)
-  local getter = vim.lsp.get_clients or vim.lsp.get_active_clients
-  local ok, clients = pcall(getter, filter)
+  local ok, clients = pcall(vim.lsp.get_clients, filter)
   return (ok and clients) or {}
 end
 
