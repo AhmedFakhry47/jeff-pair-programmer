@@ -302,9 +302,24 @@ end
 ---@param suggestions table[]
 ---@param source_bufnr integer|nil
 function M.show_recommendations(suggestions, source_bufnr)
+  local previous = M.state.suggestions or {}
   M.state.suggestions = suggestions or {}
   M.state.source_bufnr = source_bufnr
   M.state.cursor = math.min(M.state.cursor, math.max(1, #M.state.suggestions))
+
+  -- On a fresh list, start on something `accept` can actually act on.
+  -- Completions sort last, so a default of 1 landed on an advisory rule with no
+  -- fix: pressing apply jumped to a line instead of inserting the code, which
+  -- reads as "apply is broken". Only on a fresh list, so it never fights a
+  -- selection the user made.
+  if #previous == 0 and #M.state.suggestions > 0 then
+    for index, suggestion in ipairs(M.state.suggestions) do
+      if suggestion.fix then
+        M.state.cursor = index
+        break
+      end
+    end
+  end
 
   if #M.state.suggestions == 0 then
     if M.is_open() then

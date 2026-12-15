@@ -228,6 +228,54 @@ describe("multi-line completions", function()
   end)
 end)
 
+describe("selection default", function()
+  it("starts on the first suggestion that can be applied", function()
+    -- Completions sort after advisory rules, so a default of 1 made `apply`
+    -- jump to a line rather than insert code.
+    ui.state.suggestions = {}
+    ui.state.cursor = 1
+    ui.show_recommendations({
+      { title = "Nested loop", rule = "R013", severity = "warning", lnum = 3 },
+      { title = "6 parameters", rule = "R011", severity = "info", lnum = 5 },
+      { title = "Complete: return x", rule = "LLM", severity = "hint", lnum = 9, fix = { kind = "insert" } },
+    }, vim.api.nvim_get_current_buf())
+
+    expect.equal(ui.state.cursor, 3, "the completion is the only applyable entry")
+    expect.truthy(ui.current_suggestion().fix, "apply has something to act on")
+    ui.close()
+  end)
+
+  it("leaves a selection the user already made alone", function()
+    ui.state.suggestions = {}
+    ui.state.cursor = 1
+    ui.show_recommendations({
+      { title = "a", rule = "R1", severity = "info", lnum = 1 },
+      { title = "b", rule = "R2", severity = "info", lnum = 2, fix = { kind = "insert" } },
+    }, vim.api.nvim_get_current_buf())
+    expect.equal(ui.state.cursor, 2)
+
+    -- User moves back to the first entry, then a re-analysis arrives.
+    ui.state.cursor = 1
+    ui.show_recommendations({
+      { title = "a", rule = "R1", severity = "info", lnum = 1 },
+      { title = "b", rule = "R2", severity = "info", lnum = 2, fix = { kind = "insert" } },
+    }, vim.api.nvim_get_current_buf())
+    expect.equal(ui.state.cursor, 1, "an existing list must not have the cursor yanked away")
+    ui.close()
+  end)
+
+  it("falls back to the first entry when nothing is applyable", function()
+    ui.state.suggestions = {}
+    ui.state.cursor = 1
+    ui.show_recommendations({
+      { title = "a", rule = "R1", severity = "info", lnum = 1 },
+      { title = "b", rule = "R2", severity = "info", lnum = 2 },
+    }, vim.api.nvim_get_current_buf())
+    expect.equal(ui.state.cursor, 1)
+    ui.close()
+  end)
+end)
+
 describe("preview matches insertion", function()
   it("previews exactly what gets inserted", function()
     -- The panel and the buffer must agree. They disagreed because re-indenting
