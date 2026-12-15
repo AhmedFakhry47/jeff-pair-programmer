@@ -454,31 +454,44 @@ function M.apply_current(bufnr)
   return true
 end
 
----Apply every applyable fix in the buffer as one undo step (ISS-028).
+---Apply every applyable fix within a line range, as one undo step (ISS-028).
 ---
 ---Correctness comes from ordering, not from recomputing offsets: applied
 ---bottom-up, each edit only moves text below lines already done. Overlapping
 ---fixes are refused rather than guessed at - a partial apply corrupts the file,
 ---which is worse than doing nothing.
 ---@param bufnr integer|nil
+---@param first_lnum integer|nil defaults to the whole buffer
+---@param last_lnum integer|nil
 ---@return integer applied
 ---@return integer skipped
-function M.apply_all(bufnr)
+function M.apply_range(bufnr, first_lnum, last_lnum)
   bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
   if not vim.api.nvim_buf_is_valid(bufnr) then
     return 0, 0
   end
 
+  first_lnum = first_lnum or 1
+  last_lnum = last_lnum or vim.api.nvim_buf_line_count(bufnr)
+  if first_lnum > last_lnum then
+    first_lnum, last_lnum = last_lnum, first_lnum
+  end
+
   local suggestions = state.get_suggestions(bufnr) or {}
   local fixable = {}
   for _, suggestion in ipairs(suggestions) do
-    if suggestion.fix then
+    -- A fix counts as in range when its edit STARTS in range. A multi-line
+    -- insertion anchored on the last selected line belongs to the selection.
+    local fix = suggestion.fix
+    if fix and fix.start_lnum >= first_lnum and fix.start_lnum <= last_lnum then
       table.insert(fixable, suggestion)
     end
   end
 
   if #fixable == 0 then
-    vim.notify("pair.nvim: nothing to apply - no suggestion in this buffer has a fix", vim.log.levels.INFO)
+    local scope = (first_lnum == 1 and last_lnum == vim.api.nvim_buf_line_count(bufnr)) and "this buffer"
+      or string.format("lines %d-%d", first_lnum, last_lnum)
+    vim.notify("pair.nvim: nothing to apply - no fix in " .. scope, vim.log.levels.INFO)
     return 0, 0
   end
 
@@ -558,6 +571,14 @@ function M.apply_all(bufnr)
   ui.show_recommendations(state.get_suggestions(bufnr) or {}, bufnr)
   M.schedule_analysis(bufnr)
   return ok and #applied or 0, #skipped
+end
+
+---Every applyable fix in the buffer.
+---@param bufnr integer|nil
+---@return integer applied
+---@return integer skipped
+function M.apply_all(bufnr)
+  return M.apply_range(bufnr, nil, nil)
 end
 
 function M.reject()

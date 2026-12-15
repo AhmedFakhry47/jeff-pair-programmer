@@ -24,9 +24,29 @@ command("PairApplyAll", function()
   )
 end, { desc = "Apply every applyable fix in this buffer, as one undo step" })
 
-command("PairApplyLine", function()
-  require("pair.core.agent").apply_current()
-end, { desc = "Apply the fix covering the cursor line" })
+command("PairApplyLine", function(opts)
+  local agent = require("pair.core.agent")
+
+  -- No range given: the cursor line, picking the most confident fix on it.
+  -- `:42PairApplyLine` or `:10,20PairApplyLine` or a visual selection: apply
+  -- every fix starting in that range.
+  if opts.range == 0 then
+    agent.apply_current()
+    return
+  end
+
+  local applied, skipped = agent.apply_range(nil, opts.line1, opts.line2)
+  vim.notify(
+    string.format(
+      "pair.nvim: applied %d fix(es) in lines %d-%d%s",
+      applied,
+      opts.line1,
+      opts.line2,
+      skipped > 0 and (", skipped " .. skipped) or ""
+    ),
+    vim.log.levels.INFO
+  )
+end, { desc = "Apply the fix on the cursor line, or every fix in a given line range", range = true })
 
 command("PairToggle", function()
   require("pair").toggle()

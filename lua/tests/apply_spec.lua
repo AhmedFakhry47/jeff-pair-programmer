@@ -103,6 +103,63 @@ describe("apply_current", function()
   end)
 end)
 
+describe("apply_range", function()
+  it("applies only fixes starting inside the range", function()
+    with_suggestions({
+      "if (a == 1) {",
+      "  if (b == 2) {",
+      "    return c == 3;",
+      "  }",
+      "}",
+    }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 2, 8), eq_fix(bufnr, 3, 13) }
+    end, function(bufnr)
+      local applied, skipped = agent.apply_range(bufnr, 2, 3)
+
+      expect.equal(applied, 2, "lines 2 and 3 only")
+      expect.equal(skipped, 0)
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), {
+        "if (a == 1) {", -- outside the range, untouched
+        "  if (b === 2) {",
+        "    return c === 3;",
+        "  }",
+        "}",
+      })
+    end)
+  end)
+
+  it("treats a single line as a range of one", function()
+    with_suggestions({ "if (a == 1) {", "  if (b == 2) {}", "}" }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 2, 8) }
+    end, function(bufnr)
+      local applied = agent.apply_range(bufnr, 2, 2)
+      expect.equal(applied, 1)
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1], "if (a == 1) {", "line 1 untouched")
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1], "  if (b === 2) {}")
+    end)
+  end)
+
+  it("reports when the range holds no fix", function()
+    with_suggestions({ "if (a == 1) {", "  const b = 2;", "}" }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6) }
+    end, function(bufnr)
+      local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      local applied, skipped = agent.apply_range(bufnr, 2, 3)
+      expect.equal(applied, 0)
+      expect.equal(skipped, 0)
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before)
+    end)
+  end)
+
+  it("accepts a reversed range", function()
+    with_suggestions({ "if (a == 1) {", "  if (b == 2) {}", "}" }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 2, 8) }
+    end, function(bufnr)
+      expect.equal(agent.apply_range(bufnr, 2, 1), 2, "line2 < line1 is still a range")
+    end)
+  end)
+end)
+
 describe("apply_all", function()
   it("applies every fix, and matches applying them by hand", function()
     -- Three fixes on separate lines. The bottom-up ordering is the whole point:
