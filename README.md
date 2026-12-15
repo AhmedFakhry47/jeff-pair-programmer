@@ -7,15 +7,22 @@ runs analysis after you stop typing, and shows ranked suggestions in a floating
 panel plus `vim.diagnostic` entries. With an optional local model it also
 completes code at the cursor and answers questions about it.
 
+![pair.nvim finding four defects, applying the fixes, and completing an unfinished function](demo/pair-demo.gif)
+
+*A real session, not a mock-up: `vhs demo/linkedin.tape` records it against an
+installed config and a local `qwen2.5-coder:3b`. It finds four defects, fixes
+one line with `<leader>al` and the rest with `:PairApplyAll`, completes the
+unfinished function, and the result compiles.*
+
 ## What it does, and what it doesn't
 
 Worth stating plainly, because the name sets a high expectation:
 
 | | |
 |---|---|
-| ✅ Flags issues as you type (5 rules, ~0.3ms) | ❌ Does not propose architectures |
-| ✅ Applies fixes with one keypress | ❌ Does not remember across sessions |
-| ✅ Completes the line at your cursor (~105ms) | ❌ Does not push back on your decisions |
+| ✅ Flags issues as you type (12 rules, ~0.8ms) | ❌ Does not propose architectures |
+| ✅ Applies one fix, a line range, or all of them | ❌ Does not remember across sessions |
+| ✅ Completes a line or a whole block at the cursor | ❌ Does not push back on your decisions |
 | ✅ Answers questions about your code (~1s) | ❌ Not a substitute for a human pair |
 | ✅ Learns which suggestions *you* accept | |
 
