@@ -148,6 +148,9 @@ return {
     -- nicer separators, but a font without them renders "?" instead - which is
     -- worse than a plain hyphen. Set "unicode" if you run a Nerd Font.
     glyphs = "ascii",
+    -- How many lines of a multi-line completion to preview in the panel.
+    -- Without this you cannot see what applying would insert.
+    preview_lines = 10,
     border = "single",
     auto_open = true, -- open the panel when suggestions arrive
     winblend = 0,

@@ -242,7 +242,18 @@ local function build_lines(suggestions, width)
     end
     push(meta, "NonText")
 
-    if s.text and s.text ~= "" then
+    -- A multi-line completion must be visible before it is applied: showing
+    -- only the first line meant the rest was invisible until insertion.
+    local block = s.fix and s.fix.kind == "insert_lines" and s.fix.replacement
+    if block and #block > 1 then
+      local cap = config.get().ui.preview_lines or 10
+      for index = 1, math.min(#block, cap) do
+        push("      | " .. block[index], "String")
+      end
+      if #block > cap then
+        push(string.format("      | ... %d more line(s)", #block - cap), "NonText")
+      end
+    elseif s.text and s.text ~= "" then
       push("      " .. s.text, "Comment")
     end
 

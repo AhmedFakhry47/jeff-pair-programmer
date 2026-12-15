@@ -218,6 +218,81 @@ describe("multi-line completions", function()
   end)
 end)
 
+describe("panel preview", function()
+  it("shows every line of a multi-line completion before it is applied", function()
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = true, width = 70 },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("out = {}\n    for row in rows:\n        out[row] = 1\n    return out")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "",
+      "def totals_by_customer(rows):",
+      "    ",
+    }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 4, 4 })
+
+    pair.analyze(bufnr)
+    local shown = table.concat(vim.api.nvim_buf_get_lines(ui.state.buf, 0, -1, false), "\n")
+
+    -- Every proposed line must be visible, not just the first.
+    expect.matches(shown, "out = {}")
+    expect.matches(shown, "for row in rows:")
+    expect.matches(shown, "out%[row%] = 1")
+    expect.matches(shown, "return out")
+
+    ui.close()
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("caps the preview and says how much was elided", function()
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = true, width = 70, preview_lines = 3 },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("a = 1\n    b = 2\n    c = 3\n    d = 4\n    e = 5")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "import json",
+      "",
+      "def totals_by_customer(rows):",
+      "    ",
+    }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 5, 4 })
+
+    pair.analyze(bufnr)
+    local shown = table.concat(vim.api.nvim_buf_get_lines(ui.state.buf, 0, -1, false), "\n")
+
+    expect.matches(shown, "a = 1")
+    expect.matches(shown, "2 more line")
+    expect.falsy(shown:match("e = 5"), "beyond the cap it is elided, not hidden silently")
+
+    ui.close()
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+end)
+
 describe("timeouts scale with the generation mode", function()
   it("uses the multiline deadline when multiline is on", function()
     config.setup({ local_llm = { enabled = true, timeout_ms = 1500, multiline_timeout_ms = 6000, multiline = true } })
