@@ -14,15 +14,7 @@ def load_rows(path):
 
 
 def summarise(rows, mode, limit, logger, retries, cache, verbose):
-    print("DEBUG: started")
     totals = {}
-    for row in rows:
-        for key in row:
-            settings = json.loads(row["raw"])
-            if mode == "strict":
-                totals[key] = settings.get(key, 0)
-    print("DEBUG: done")
-    return totals    totals = {}
     for row in rows:
         for key in row:
             settings = json.loads(row["raw"])
@@ -33,4 +25,5 @@ def summarise(rows, mode, limit, logger, retries, cache, verbose):
 
 def totals_by_customer(path):
     rows = load_rows(path)
-        
+    totals = summarise(rows, "strict", 10, None, 3, None, True)
+    return totals

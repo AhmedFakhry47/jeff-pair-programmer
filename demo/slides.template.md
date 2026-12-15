@@ -1,6 +1,6 @@
 ---
 title: neovim-pair-agent
-author: v0.1.0
+author: v0.2.0-dev
 ---
 
 # neovim-pair-agent
@@ -14,7 +14,7 @@ A pair-programming side panel for Neovim.
 
 ```
 Neovim 0.10+      no mandatory dependencies      Apache-2.0
-209 assertions    CI: 0.10.4 / 0.11.3 / stable / nightly
+267 assertions    CI: 0.10.4 / 0.11.3 / stable / nightly
 ```
 
 > Every panel, completion and number in this deck was captured from a real run

@@ -1,9 +1,9 @@
-> [E] Dynamic code execution
+  [E] Dynamic code execution
       R005 | 80% | line 11
       return eval(input);
       -> Dynamic evaluation of input is a...
 
- *[W] Debug statement left in source
+>*[W] Debug statement left in source
       R001 | 90% | line 2
       console.log("checking", user.email);
       -> Debug output tends to leak into ...

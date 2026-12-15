@@ -127,4 +127,34 @@ function M.reindent(lines, bufnr, base_indent)
   return out
 end
 
+---The indentation a blank line should carry, inferred from the code above it.
+---
+---The model picks its own indentation when the FIM prefix ends at column 0,
+---and it picks wrong: completing a function body at depth 4 it emitted 8
+---spaces, which Python rejects outright. The buffer knows better - the
+---previous non-blank line's indent, plus one level if that line opens a block.
+---@param bufnr integer
+---@param lnum integer 1-indexed
+---@return string
+function M.for_blank_line(bufnr, lnum)
+  local unit = M.indent_unit(bufnr)
+  local lang = vim.api.nvim_get_option_value("filetype", { buf = bufnr })
+
+  for probe = lnum - 1, 1, -1 do
+    local line = vim.api.nvim_buf_get_lines(bufnr, probe - 1, probe, false)[1] or ""
+    if line:match("%S") then
+      local base = line:match("^(%s*)") or ""
+      local opens_block
+      if lang == "python" then
+        opens_block = line:match(":%s*$") ~= nil
+      else
+        opens_block = line:match("[{%(%[]%s*$") ~= nil
+      end
+      return opens_block and (base .. unit) or base
+    end
+  end
+
+  return ""
+end
+
 return M

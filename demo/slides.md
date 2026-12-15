@@ -1,6 +1,6 @@
 ---
 title: neovim-pair-agent
-author: v0.1.0
+author: v0.2.0-dev
 ---
 
 # neovim-pair-agent
@@ -14,7 +14,7 @@ A pair-programming side panel for Neovim.
 
 ```
 Neovim 0.10+      no mandatory dependencies      Apache-2.0
-209 assertions    CI: 0.10.4 / 0.11.3 / stable / nightly
+267 assertions    CI: 0.10.4 / 0.11.3 / stable / nightly
 ```
 
 > Every panel, completion and number in this deck was captured from a real run
@@ -43,12 +43,12 @@ It is a strong context-aware assistant. **It is not a peer.**
 `demo/scenarios/01_findings.js` - four problems, four categories.
 
 ```
-> [E] Dynamic code execution
+  [E] Dynamic code execution
       R005 | 80% | line 11
       return eval(input);
       -> Dynamic evaluation of input is a...
 
- *[W] Debug statement left in source
+>*[W] Debug statement left in source
       R001 | 90% | line 2
       console.log("checking", user.email);
       -> Debug output tends to leak into ...
@@ -179,7 +179,7 @@ Ask about the code. `<CR>` sends, `q` closes, `<C-c>` cancels.
 
 **you**: Why is eval(input) on line 11 dangerous?
 
-**pair**: eval(input) is dangerous because it executes arbitrary code based on user input, which can lead to security vulnerabilities if the input is not properly sanitized.
+**pair**: eval(input) is dangerous because it executes arbitrary code based on user input, which can lead to security vulnerabilities such as code injection. It's generally better to use safer alternatives like `ast.literal_eval` for safely evaluating strings that contain Python literals.
 
 >
 ```
@@ -194,12 +194,12 @@ Ask about the code. `<CR>` sends, `q` closes, `<C-c>` cancels.
 # Measured, not asserted
 
 ```
-R004         2     0     0       1.00     1.00
-R005         2     0     0       1.00     1.00
+R015         1     0     0       1.00     1.00
+R016         1     0     0       1.00     1.00
 --------------------------------------------------
-TOTAL        8     0     0       1.00     1.00
+TOTAL       14     0     0       1.00     1.00
 
-F1: 1.0000    latency p50 0.37ms  p95 2.52ms
+F1: 1.0000    latency p50 0.92ms  p95 27.84ms
 ```
 
 | | |

@@ -11,6 +11,7 @@ local llm = require("pair.providers.local_llm")
 local ui = require("pair.ui.rendering_engine")
 local pair = require("pair")
 local state = require("pair.core.state_manager")
+local indent = require("pair.core.indent")
 
 local function stub(response)
   local record = { bodies = {} }
@@ -225,6 +226,110 @@ describe("multi-line completions", function()
     vim.cmd("bwipeout! " .. bufnr)
     vim.fn.delete(path)
     config.reset()
+  end)
+end)
+
+describe("indentation of an inserted completion", function()
+  it("uses the buffer's indentation, not the model's guess", function()
+    -- Completing at column 0 of a blank line inside a body indented 4, the
+    -- model emitted 8 spaces. Python rejects that outright.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = false },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = false },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("        return _legacy_total(rows)")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "import json",
+      "",
+      "def totals_by_customer(path):",
+      "    rows = load_rows(path)",
+      "",
+    }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 6, 0 })
+
+    pair.analyze(bufnr)
+    local suggestion = state.get_suggestions(bufnr)[1]
+    expect.truthy(suggestion and suggestion.fix, "a completion was produced")
+
+    agent.apply_fix(bufnr, suggestion.fix)
+    expect.equal(
+      vim.api.nvim_buf_get_lines(bufnr, 5, 6, false)[1],
+      "    return _legacy_total(rows)",
+      "four spaces, matching the body - not the model's eight"
+    )
+
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("indents continuation lines too, not just the first", function()
+    -- An earlier take inserted `totals = ...` at the right depth and
+    -- `return totals` at column 0, because only line 1 was corrected.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = false },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("totals = summarise(rows)\nreturn totals")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "import json",
+      "",
+      "def totals_by_customer(path):",
+      "    rows = load_rows(path)",
+      "",
+    }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 6, 0 })
+
+    pair.analyze(bufnr)
+    local suggestion = state.get_suggestions(bufnr)[1]
+    expect.truthy(suggestion and suggestion.fix)
+
+    agent.apply_fix(bufnr, suggestion.fix)
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    expect.equal(lines[6], "    totals = summarise(rows)", "first line indented")
+    expect.equal(lines[7], "    return totals", "continuation indented to the same body, not column 0")
+
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("indents one level deeper after a line that opens a block", function()
+    local bufnr = t.make_buffer({ "def f():", "" }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    expect.equal(indent.for_blank_line(bufnr, 2), "    ", "a `:` opens a block")
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end)
+
+  it("keeps the level after a plain statement", function()
+    local bufnr = t.make_buffer({ "def f():", "    x = 1", "" }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    expect.equal(indent.for_blank_line(bufnr, 3), "    ", "same level, not deeper")
+    vim.api.nvim_buf_delete(bufnr, { force = true })
   end)
 end)
 

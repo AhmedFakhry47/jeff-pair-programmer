@@ -4,6 +4,6 @@ Ask about the code. `<CR>` sends, `q` closes, `<C-c>` cancels.
 
 **you**: Why is eval(input) on line 11 dangerous?
 
-**pair**: eval(input) is dangerous because it executes arbitrary code based on user input, which can lead to security vulnerabilities if the input is not properly sanitized.
+**pair**: eval(input) is dangerous because it executes arbitrary code based on user input, which can lead to security vulnerabilities such as code injection. It's generally better to use safer alternatives like `ast.literal_eval` for safely evaluating strings that contain Python literals.
 
 > 

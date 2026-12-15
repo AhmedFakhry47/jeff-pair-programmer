@@ -232,9 +232,35 @@ function M.to_suggestions(completion, context)
   -- built, so the panel preview and the inserted text are the same string.
   -- Re-indenting later, inside the apply path, made the two disagree - and
   -- reindent was in fact never called there at all.
-  if multiline and context.bufnr and vim.api.nvim_buf_is_valid(context.bufnr) then
-    lines = indent.reindent(lines, context.bufnr, cursor_indent or "")
-    first = lines[1] or first
+  if context.bufnr and vim.api.nvim_buf_is_valid(context.bufnr) then
+    -- Where the inserted block should sit. At column 0 the line carries no
+    -- indentation to continue, and the model's own guess is not trustworthy:
+    -- completing a body indented 4 it emitted 8, which Python rejects. The
+    -- buffer is the authority, so ask it.
+    local base = cursor_indent or ""
+    if window and window.cursor_col == 0 then
+      base = indent.for_blank_line(context.bufnr, window.cursor_lnum)
+    end
+
+    -- Continuation lines first: reindent anchors them to `base`, so `base` has
+    -- to be the corrected value before this runs, or every line after the
+    -- first lands at column 0.
+    if multiline then
+      lines = indent.reindent(lines, context.bufnr, base)
+      first = lines[1] or first
+    end
+
+    -- reindent leaves line 1 alone, because normally the prefix already
+    -- supplies its indentation. At column 0 nothing does.
+    if window and window.cursor_col == 0 then
+      for index, line in ipairs(lines) do
+        if line:gsub("%s+$", "") ~= "" then
+          lines[index] = base .. line:gsub("^%s+", "")
+          break
+        end
+      end
+      first = lines[1] or first
+    end
   end
 
   local reason
