@@ -9,6 +9,7 @@
 --     instead of code -> `raw` is mandatory, and tested for
 
 local config = require("pair.config")
+local indent = require("pair.core.indent")
 local prompt_builder = require("pair.core.prompt")
 
 local M = {}
@@ -71,16 +72,21 @@ local function curl_request(url, body, opts, callback)
   }
 
   local ok, handle = pcall(vim.system, cmd, { stdin = encoded, text = true }, function(result)
-    if result.code ~= 0 then
-      callback(string.format("curl exited %d: %s", result.code, (result.stderr or ""):gsub("%s+$", "")), nil)
-      return
-    end
-    local decoded_ok, decoded = pcall(vim.json.decode, result.stdout or "")
-    if not decoded_ok then
-      callback("malformed JSON from model endpoint", nil)
-      return
-    end
-    callback(nil, decoded)
+    -- vim.system delivers on_exit in a fast event context, where much of the
+    -- API is forbidden - nvim_get_option_value among it, which the re-indent
+    -- needs. Hand back to the main loop before anyone touches the buffer.
+    vim.schedule(function()
+      if result.code ~= 0 then
+        callback(string.format("curl exited %d: %s", result.code, (result.stderr or ""):gsub("%s+$", "")), nil)
+        return
+      end
+      local decoded_ok, decoded = pcall(vim.json.decode, result.stdout or "")
+      if not decoded_ok then
+        callback("malformed JSON from model endpoint", nil)
+        return
+      end
+      callback(nil, decoded)
+    end)
   end)
 
   if not ok then
@@ -205,9 +211,22 @@ function M.to_suggestions(completion, context)
   local applyable = first:gsub("%s+$", "") ~= ""
   local multiline = cfg.multiline and #lines > 1
 
+  -- Normalise to the buffer's indentation HERE, before the suggestion is
+  -- built, so the panel preview and the inserted text are the same string.
+  -- Re-indenting later, inside the apply path, made the two disagree - and
+  -- reindent was in fact never called there at all.
+  if multiline and context.bufnr and vim.api.nvim_buf_is_valid(context.bufnr) then
+    lines = indent.reindent(lines, context.bufnr, cursor_indent or "")
+    first = lines[1] or first
+  end
+
   local reason
   if multiline then
-    reason = string.format("%s proposed %d lines; applying inserts all of them, re-indented", cfg.model, #lines)
+    reason = string.format(
+      "%s proposed %d lines, re-indented to this buffer; applying inserts them as shown",
+      cfg.model,
+      #lines
+    )
   elseif #lines > 1 then
     reason = string.format("%s proposed %d lines; applying inserts the first", cfg.model, #lines)
   else

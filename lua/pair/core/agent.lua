@@ -9,6 +9,7 @@ local ui = require("pair.ui.rendering_engine")
 local Debouncer = require("pair.debounce")
 local feedback = require("pair.core.feedback")
 local ranker = require("pair.core.ranker")
+local indent = require("pair.core.indent")
 
 local M = {}
 
@@ -301,86 +302,14 @@ end
 
 -- Suggestion actions ---------------------------------------------------
 
----The buffer's own indentation unit: tabs, or N spaces.
----@param bufnr integer
----@return string
-local function indent_unit(bufnr)
-  if not vim.api.nvim_get_option_value("expandtab", { buf = bufnr }) then
-    return "\t"
-  end
-  local sw = vim.api.nvim_get_option_value("shiftwidth", { buf = bufnr })
-  if sw == 0 then
-    sw = vim.api.nvim_get_option_value("tabstop", { buf = bufnr })
-  end
-  return string.rep(" ", math.max(1, sw))
-end
-
----Display width of leading whitespace, counting a tab as `tabstop` columns.
----@param text string
----@param tabstop integer
----@return integer
-local function indent_width(text, tabstop)
-  local width = 0
-  for i = 1, #text do
-    local ch = text:sub(i, i)
-    if ch == " " then
-      width = width + 1
-    elseif ch == "\t" then
-      width = width + tabstop
-    else
-      break
-    end
-  end
-  return width
-end
-
----Re-indent model output to match the buffer (ISS-025).
----
----The model emits its own indentation, which may use tabs where the buffer
----uses spaces, or a different width. Inserting it verbatim corrupts the file.
----The first line is left alone: it continues the line the cursor is on.
+---Re-indent model output to match the buffer. Kept as the public name; the
+---implementation lives in pair.core.indent so providers can share it.
 ---@param lines string[]
 ---@param bufnr integer
----@param base_indent string leading whitespace of the cursor line
+---@param base_indent string
 ---@return string[]
 function M.reindent(lines, bufnr, base_indent)
-  if #lines <= 1 then
-    return lines
-  end
-
-  local tabstop = vim.api.nvim_get_option_value("tabstop", { buf = bufnr })
-  local unit = indent_unit(bufnr)
-
-  -- Infer the model's indentation step from the smallest non-zero indent it
-  -- used; default to 4, the most common convention.
-  local step
-  for i = 2, #lines do
-    if lines[i]:match("%S") then
-      local width = indent_width(lines[i], tabstop)
-      if width > 0 and (step == nil or width < step) then
-        step = width
-      end
-    end
-  end
-  step = step or 4
-
-  local out = { lines[1] }
-  for i = 2, #lines do
-    local line = lines[i]
-    if not line:match("%S") then
-      table.insert(out, "")
-    else
-      local levels = math.floor(indent_width(line, tabstop) / step)
-      table.insert(out, base_indent .. unit:rep(levels) .. (line:gsub("^%s+", "")))
-    end
-  end
-
-  -- Trailing blank lines are noise from the generation stopping.
-  while #out > 1 and out[#out] == "" do
-    table.remove(out)
-  end
-
-  return out
+  return indent.reindent(lines, bufnr, base_indent)
 end
 
 ---Apply a suggestion's fix as a single undoable edit (ISS-013).

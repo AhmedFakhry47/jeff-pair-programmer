@@ -1,0 +1,130 @@
+---Indentation helpers shared by the completion providers and the apply path.
+---
+---Model output carries the model's own indentation, which may use tabs where
+---the buffer uses spaces, or a different width. It must be normalised to the
+---buffer before it is shown *or* inserted - and by the same code, otherwise the
+---preview and the inserted result disagree.
+local M = {}
+
+---The buffer's own indentation unit: tabs, or N spaces.
+---@param bufnr integer
+---@return string
+function M.indent_unit(bufnr)
+  if not vim.api.nvim_get_option_value("expandtab", { buf = bufnr }) then
+    return "\t"
+  end
+  local sw = vim.api.nvim_get_option_value("shiftwidth", { buf = bufnr })
+  if sw == 0 then
+    sw = vim.api.nvim_get_option_value("tabstop", { buf = bufnr })
+  end
+  return string.rep(" ", math.max(1, sw))
+end
+
+---Display width of leading whitespace, counting a tab as `tabstop` columns.
+---@param text string
+---@param tabstop integer
+---@return integer
+function M.indent_width(text, tabstop)
+  local width = 0
+  for i = 1, #text do
+    local ch = text:sub(i, i)
+    if ch == " " then
+      width = width + 1
+    elseif ch == "\t" then
+      width = width + tabstop
+    else
+      break
+    end
+  end
+  return width
+end
+
+---Re-indent model output to match the buffer (ISS-025).
+---
+---The model emits its own indentation, which may use tabs where the buffer
+---uses spaces, or a different width. Inserting it verbatim corrupts the file.
+---The first line is left alone: it continues the line the cursor is on.
+---@param lines string[]
+---@param bufnr integer
+---@param base_indent string leading whitespace of the cursor line
+---@return string[]
+function M.reindent(lines, bufnr, base_indent)
+  if #lines <= 1 then
+    return lines
+  end
+
+  local tabstop = vim.api.nvim_get_option_value("tabstop", { buf = bufnr })
+  local unit = M.indent_unit(bufnr)
+
+  -- Continuation lines carry ABSOLUTE file indentation, not indentation
+  -- relative to the insertion point. Measured from qwen2.5-coder completing
+  -- inside a function body at indent 4:
+  --
+  --   line 1  indent 0   'return {'                  <- prefix supplied it
+  --   line 2  indent 8   "    'total': sum(...),"
+  --   line 4  indent 4   '}'
+  --
+  -- So the shallowest continuation line sits at the SAME level as the line the
+  -- cursor is on. Adding base_indent to every line doubled the indentation;
+  -- the shallowest must be anchored to it instead.
+  local widths = {}
+  local min_width
+  for i = 2, #lines do
+    if lines[i]:match("%S") then
+      local width = M.indent_width(lines[i], tabstop)
+      widths[width] = true
+      if min_width == nil or width < min_width then
+        min_width = width
+      end
+    end
+  end
+
+  if min_width == nil then
+    return { lines[1] }
+  end
+
+  -- The model's own indentation step: the smallest gap between the distinct
+  -- widths it used. Falls back to the buffer's shiftwidth.
+  local sorted = {}
+  for width in pairs(widths) do
+    table.insert(sorted, width)
+  end
+  table.sort(sorted)
+
+  local step
+  for i = 2, #sorted do
+    local gap = sorted[i] - sorted[i - 1]
+    if gap > 0 and (step == nil or gap < step) then
+      step = gap
+    end
+  end
+  if step == nil or step == 0 then
+    step = vim.api.nvim_get_option_value("shiftwidth", { buf = bufnr })
+    if step == 0 then
+      step = tabstop
+    end
+  end
+
+  local out = { lines[1] }
+  for i = 2, #lines do
+    local line = lines[i]
+    if not line:match("%S") then
+      table.insert(out, "")
+    else
+      local levels = math.floor((M.indent_width(line, tabstop) - min_width) / step + 0.5)
+      if levels < 0 then
+        levels = 0
+      end
+      table.insert(out, base_indent .. unit:rep(levels) .. (line:gsub("^%s+", "")))
+    end
+  end
+
+  -- Trailing blank lines are noise from the generation stopping.
+  while #out > 1 and out[#out] == "" do
+    table.remove(out)
+  end
+
+  return out
+end
+
+return M

@@ -10,6 +10,7 @@ local providers = require("pair.providers")
 local llm = require("pair.providers.local_llm")
 local ui = require("pair.ui.rendering_engine")
 local pair = require("pair")
+local state = require("pair.core.state_manager")
 
 local function stub(response)
   local record = { bodies = {} }
@@ -59,11 +60,15 @@ describe("reindent", function()
         "    return totals",
       }, bufnr, "  ")
 
+      -- The model's shallowest continuation line (4) is the same block level
+      -- as the line the cursor is on, so it anchors to base_indent rather than
+      -- base + one level. Verified against real output: completing inside a
+      -- body at indent 4, the model emits 4 for that body, not 8.
       expect.same(out, {
         "totals = {}",
-        "    for row in rows:", -- base "  " + one 2-space level
-        "      totals[row] = 1", -- base + two levels
-        "    return totals",
+        "  for row in rows:", -- base "  ", same level as the cursor line
+        "    totals[row] = 1", -- base + one 2-space level
+        "  return totals",
       })
     end)
   end)
@@ -73,8 +78,13 @@ describe("reindent", function()
       vim.api.nvim_set_option_value("expandtab", false, { buf = bufnr })
       vim.api.nvim_set_option_value("tabstop", 4, { buf = bufnr })
     end, function(bufnr)
+      -- One continuation line, so it is the shallowest: it lands at the base.
       local out = agent.reindent({ "x = 1", "    y = 2" }, bufnr, "\t")
-      expect.equal(out[2], "\t\ty = 2", "base tab plus one level of tab")
+      expect.equal(out[2], "\ty = 2", "anchored to the cursor level, as a tab")
+
+      -- Two levels in the model's output map to base + one unit.
+      local nested = agent.reindent({ "x = 1", "    y = 2", "        z = 3" }, bufnr, "\t")
+      expect.equal(nested[3], "\t\tz = 3", "deeper line gets an extra tab")
     end)
   end)
 
@@ -214,6 +224,69 @@ describe("multi-line completions", function()
     pair.detach(bufnr)
     vim.cmd("bwipeout! " .. bufnr)
     vim.fn.delete(path)
+    config.reset()
+  end)
+end)
+
+describe("preview matches insertion", function()
+  it("previews exactly what gets inserted", function()
+    -- The panel and the buffer must agree. They disagreed because re-indenting
+    -- was meant to happen on apply - where it was never actually wired up.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = true, width = 80 },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    -- Absolute indentation, as the real model emits it.
+    stub("return {\n        'total': sum(rows),\n        'count': len(rows)\n    }")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "import json",
+      "",
+      "def totals_by_customer(rows):",
+      "    ",
+    }, "python")
+    -- Pin the indentation style: inheriting the ambient default made the
+    -- expected text depend on the environment running the suite.
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 5, 4 })
+
+    pair.analyze(bufnr)
+
+    local suggestion = state.get_suggestions(bufnr)[1]
+    local previewed = {}
+    for _, line in ipairs(vim.api.nvim_buf_get_lines(ui.state.buf, 0, -1, false)) do
+      local body = line:match("^      | (.*)$")
+      if body then
+        table.insert(previewed, body)
+      end
+    end
+
+    expect.same(previewed, suggestion.fix.replacement, "the panel shows the fix verbatim")
+
+    agent.apply_fix(bufnr, suggestion.fix)
+    local inserted = vim.list_slice(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), 5)
+
+    -- What was previewed is what landed, normalised to the buffer.
+    expect.same(inserted, {
+      "    return {",
+      "        'total': sum(rows),",
+      "        'count': len(rows)",
+      "    }",
+    })
+    expect.equal(table.concat(vim.list_slice(previewed, 2), "\n"), table.concat(vim.list_slice(inserted, 2), "\n"))
+
+    ui.close()
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
     config.reset()
   end)
 end)
