@@ -478,12 +478,25 @@ function M.apply_range(bufnr, first_lnum, last_lnum)
   end
 
   local suggestions = state.get_suggestions(bufnr) or {}
-  local fixable = {}
+  local fixable, cursor_anchored = {}, {}
   for _, suggestion in ipairs(suggestions) do
     -- A fix counts as in range when its edit STARTS in range. A multi-line
     -- insertion anchored on the last selected line belongs to the selection.
     local fix = suggestion.fix
-    if fix and fix.start_lnum >= first_lnum and fix.start_lnum <= last_lnum then
+    local in_range = fix and fix.start_lnum >= first_lnum and fix.start_lnum <= last_lnum
+
+    -- Completions are anchored to where the CURSOR was, not to a defect in the
+    -- code. A rule fix means "line 17 has a debug statement" and stays true
+    -- wherever the cursor goes; a completion means "write this here", and
+    -- "here" expires the moment the cursor moves.
+    --
+    -- Applying one in bulk inserted a generated function body into the middle
+    -- of an unrelated function, producing `return totals    totals = {}`.
+    -- Bulk applies therefore take rule fixes only; completions are applied
+    -- deliberately, at the cursor, via accept or apply_current.
+    if in_range and suggestion.category == "completion" then
+      table.insert(cursor_anchored, suggestion)
+    elseif in_range then
       table.insert(fixable, suggestion)
     end
   end

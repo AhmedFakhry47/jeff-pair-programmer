@@ -257,6 +257,77 @@ describe("apply_all", function()
     end)
   end)
 
+  it("never applies a cursor-anchored completion in bulk", function()
+    -- A completion means "write this HERE". Bulk-applying one inserted a
+    -- generated function body into the middle of an unrelated function.
+    with_suggestions({
+      "if (a == 1) {",
+      "  const b = 2;",
+      "}",
+    }, function(bufnr)
+      local completion = {
+        rule = "LLM",
+        provider = "local_llm",
+        category = "completion",
+        title = "Complete 3 lines: const c = 3;",
+        severity = "hint",
+        confidence = 0.6,
+        lnum = 2,
+        changedtick = vim.api.nvim_buf_get_changedtick(bufnr),
+        fix = {
+          kind = "insert_lines",
+          start_lnum = 2,
+          start_col = 14,
+          end_lnum = 2,
+          end_col = 14,
+          replacement = { "", "  const c = 3;", "  const d = 4;" },
+        },
+      }
+      return { eq_fix(bufnr, 1, 6), completion }
+    end, function(bufnr)
+      local applied, skipped = agent.apply_all(bufnr)
+
+      expect.equal(applied, 1, "the rule fix only")
+      expect.equal(skipped, 0, "a completion is withheld, not a conflict")
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), {
+        "if (a === 1) {",
+        "  const b = 2;",
+        "}",
+      }, "no generated code inserted")
+    end)
+  end)
+
+  it("still applies a completion through apply_current", function()
+    -- Withheld from bulk, but explicit and cursor-local is exactly when it
+    -- should work.
+    with_suggestions({ "def f():", "    " }, function(bufnr)
+      return {
+        {
+          rule = "LLM",
+          provider = "local_llm",
+          category = "completion",
+          title = "Complete: return 1",
+          severity = "hint",
+          confidence = 0.6,
+          lnum = 2,
+          changedtick = vim.api.nvim_buf_get_changedtick(bufnr),
+          fix = {
+            kind = "insert",
+            start_lnum = 2,
+            start_col = 4,
+            end_lnum = 2,
+            end_col = 4,
+            replacement = { "return 1" },
+          },
+        },
+      }
+    end, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      expect.truthy(agent.apply_current(bufnr), "explicit apply at the cursor works")
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1], "    return 1")
+    end)
+  end)
+
   it("reports when there is nothing to apply", function()
     with_suggestions({ "const a = 1;" }, function()
       return { { rule = "R011", title = "6 parameters", severity = "info", confidence = 0.7, lnum = 1 } }
