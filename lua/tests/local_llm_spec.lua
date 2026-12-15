@@ -374,6 +374,58 @@ describe("local_llm provider", function()
     end)
   end)
 
+  describe("error classification", function()
+    it("reports a timeout as a timeout and forgets readiness", function()
+      enable()
+      llm._ready = true
+      llm._unavailable_reported = false
+      stub(nil, { err = "curl exited 28: Operation timed out after 6001 milliseconds" })
+
+      local reported
+      generator.generate(ctx({ "const a = 1;", "" }, 2), function(_, _, errors)
+        reported = (errors or {})[1]
+      end)
+
+      expect.equal(reported.err, "timeout", "classified, not raw curl text")
+      expect.falsy(llm._ready, "an idle daemon may have evicted the model; next request pays the cold load")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("reports a refused connection as unreachable", function()
+      enable()
+      llm._unavailable_reported = false
+      stub(nil, { err = "curl exited 7: Failed to connect to localhost port 11434: Connection refused" })
+
+      local reported
+      generator.generate(ctx({ "const a = 1;", "" }, 2), function(_, _, errors)
+        reported = (errors or {})[1]
+      end)
+
+      expect.equal(reported.err, "unreachable")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("passes an unrecognised failure through as an error", function()
+      enable()
+      llm._unavailable_reported = false
+      stub(nil, { err = "curl exited 52: Empty reply from server" })
+
+      local reported
+      generator.generate(ctx({ "const a = 1;", "" }, 2), function(_, _, errors)
+        reported = (errors or {})[1]
+      end)
+
+      expect.equal(reported.err, "error")
+
+      llm.request = nil
+      config.reset()
+    end)
+  end)
+
   describe("cancellation", function()
     it("kills an in-flight request", function()
       enable()

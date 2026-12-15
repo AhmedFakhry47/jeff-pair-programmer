@@ -316,30 +316,40 @@ function M.generate(context, callback)
         callback("cancelled", nil)
         return
       end
-      -- Distinguish "took too long" from "nothing is listening": they have
-      -- completely different fixes, and conflating them sends people to
-      -- inspect a daemon that is running perfectly well.
+      -- Classify, so the message names a cause the user can act on and the
+      -- agent does not print the raw curl text on top of it.
+      local kind, message
+      if req_err:match("exited 28") or req_err:match("timed out") then
+        kind = "timeout"
+        -- A warm deadline was used, but an idle daemon may have evicted the
+        -- model once keep_alive expired - in which case this really was a cold
+        -- start. Forget readiness so the next attempt gets the cold deadline
+        -- rather than timing out again.
+        M._ready = false
+        message = string.format(
+          "pair.nvim: the model did not answer in time. If it had been idle, the next request reloads it (~16s).%s",
+          cfg.multiline
+              and " Multi-line generation takes 1.8-2.3s; raise local_llm.multiline_timeout_ms if this repeats."
+            or ""
+        )
+      elseif req_err:match("exited 7") or req_err:match("refused") or req_err:match("spawn") then
+        kind = "unreachable"
+        message =
+          string.format("pair.nvim: cannot reach the model daemon at %s. Start it with `ollama serve`.", cfg.endpoint)
+      else
+        kind = "error"
+        message = "pair.nvim: local model error: " .. req_err
+      end
+
       if not M._unavailable_reported then
         M._unavailable_reported = true
-        local message
-        if req_err:match("28") or req_err:match("timed out") then
-          message = string.format(
-            "pair.nvim: the model did not answer within %dms.%s",
-            M.current_timeout(),
-            cfg.multiline and " Multi-line generation takes 1.8-2.3s; raise local_llm.multiline_timeout_ms."
-              or " Raise local_llm.timeout_ms."
-          )
-        elseif req_err:match("7") or req_err:match("refused") or req_err:match("spawn") then
-          message =
-            string.format("pair.nvim: cannot reach the model daemon at %s. Start it with `ollama serve`.", cfg.endpoint)
-        else
-          message = "pair.nvim: local model error: " .. req_err
-        end
         vim.schedule(function()
           vim.notify(message .. " See :checkhealth pair", vim.log.levels.WARN)
         end)
       end
-      callback(req_err, nil)
+
+      -- Hand back the classification rather than the raw text.
+      callback(kind, nil)
       return
     end
 

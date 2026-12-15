@@ -167,9 +167,11 @@ function M.analyze(bufnr, callback)
       end
 
       -- A provider that refused or failed must say so once, rather than
-      -- leaving the user wondering why no suggestions appeared.
+      -- leaving the user wondering why no suggestions appeared. Kinds the
+      -- provider has already explained in context are not repeated here.
+      local already_explained = { cancelled = true, timeout = true, unreachable = true }
       for _, failure in ipairs(provider_errors or {}) do
-        if failure.err ~= "cancelled" and failure.err ~= "timeout" then
+        if not already_explained[failure.err] then
           notify_once(
             "provider:" .. failure.provider .. ":" .. tostring(failure.err),
             string.format("provider '%s': %s", failure.provider, tostring(failure.err)),
