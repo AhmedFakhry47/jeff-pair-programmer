@@ -228,6 +228,55 @@ describe("multi-line completions", function()
   end)
 end)
 
+describe("completion starting on a new line", function()
+  it("stays applyable when the model's first line is blank", function()
+    -- Cursor at the end of a non-empty line: the model's first token is a
+    -- newline. Judging on lines[1] alone discarded the whole block.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = false },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("\n    totals = {}\n    for row in rows:\n        totals[row] = 1\n    return totals")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "import json",
+      "",
+      "def totals_by_customer(rows):",
+      "    rows = load_rows(path)",
+    }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 5, 25 })
+
+    pair.analyze(bufnr)
+    local suggestion = state.get_suggestions(bufnr)[1]
+
+    expect.truthy(suggestion, "a suggestion was produced")
+    expect.truthy(suggestion.fix, "it must be applyable, not merely visible")
+    expect.matches(suggestion.title, "totals = {}", "the title shows the first line with content, not a blank")
+
+    -- The blank first line is preserved: it is what starts a new line.
+    expect.equal(suggestion.fix.replacement[1], "", "leading newline kept")
+
+    agent.apply_fix(bufnr, suggestion.fix)
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    expect.equal(lines[5], "    rows = load_rows(path)", "the cursor line is not welded to the block")
+    expect.equal(lines[6], "    totals = {}")
+
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+end)
+
 describe("selection default", function()
   it("starts on the first suggestion that can be applied", function()
     -- Completions sort after advisory rules, so a default of 1 made `apply`

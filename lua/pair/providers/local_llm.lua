@@ -208,8 +208,25 @@ function M.to_suggestions(completion, context)
   end
 
   local first = lines[1] or ""
-  local applyable = first:gsub("%s+$", "") ~= ""
   local multiline = cfg.multiline and #lines > 1
+
+  -- With the cursor at the end of a non-empty line, the model's first token is
+  -- a newline, so lines[1] is blank. Judging applyability on lines[1] alone
+  -- threw away ten usable lines and showed "Complete 10 lines: " with an empty
+  -- title and no fix - a suggestion the user could see but not act on.
+  --
+  -- The blank line is kept, not stripped: it is what puts the block on the
+  -- following line. Dropping it would weld the first statement onto the end of
+  -- the cursor line.
+  local applyable = false
+  local display = first
+  for index, line in ipairs(lines) do
+    if line:gsub("%s+$", "") ~= "" then
+      applyable = index == 1 or multiline
+      display = line
+      break
+    end
+  end
 
   -- Normalise to the buffer's indentation HERE, before the suggestion is
   -- built, so the panel preview and the inserted text are the same string.
@@ -238,14 +255,14 @@ function M.to_suggestions(completion, context)
       rule = "LLM",
       provider = M.name,
       model = cfg.model,
-      title = (multiline and string.format("Complete %d lines: ", #lines) or "Complete: ") .. first:gsub("^%s+", ""),
+      title = (multiline and string.format("Complete %d lines: ", #lines) or "Complete: ") .. display:gsub("^%s+", ""),
       category = "completion",
       severity = "hint",
       -- Not a calibrated probability. Documented as such; ISS-018 replaces it
       -- with a learned acceptance score.
       confidence = cfg.assumed_confidence,
       lnum = window.cursor_lnum,
-      text = first,
+      text = display,
       reason = reason,
       continuation = #lines > 1 and vim.list_slice(lines, 2, #lines) or nil,
       fix = applyable and {
