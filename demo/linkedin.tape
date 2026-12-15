@@ -29,7 +29,7 @@ Set BorderRadius 10
 # next request pays a ~16s cold load. Warming it keeps the demo honest - the
 # ~2s you see is the real warm latency, not a staged number.
 Hide
-Type "bash demo/out/warm.sh"
+Type "bash demo/warm.sh"
 Enter
 Sleep 25s
 Type "clear"
@@ -96,7 +96,7 @@ Escape
 Type ":w"
 Enter
 Sleep 1s
-Type ":!./demo/out/check.sh"
+Type ":!./demo/check.sh"
 Enter
 Sleep 4s
 
