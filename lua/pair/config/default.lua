@@ -173,6 +173,9 @@ return {
       ignore = "<leader>ai",
       -- Act on the selected suggestion WITHOUT leaving your code.
       apply = "<leader>aa",
+      -- ISS-028: scoped applies. Not bare motions (ISS-003).
+      apply_current = "<leader>al",
+      apply_all = "<leader>aA",
       next = "<leader>aj",
       prev = "<leader>ak",
     },

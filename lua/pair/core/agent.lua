@@ -397,6 +397,169 @@ function M.accept()
   ui.remove(index)
 end
 
+---Do two fixes touch the same span? Overlapping edits cannot both be applied
+---against one snapshot - the second would land on text the first rewrote.
+---@param a table
+---@param b table
+---@return boolean
+local function fixes_overlap(a, b)
+  if a.end_lnum < b.start_lnum or b.end_lnum < a.start_lnum then
+    return false
+  end
+  -- Same line: compare columns. Ranges are [start, end).
+  if a.end_lnum == b.start_lnum and a.start_lnum ~= b.start_lnum then
+    return a.end_col > b.start_col
+  end
+  if b.end_lnum == a.start_lnum and a.start_lnum ~= b.start_lnum then
+    return b.end_col > a.start_col
+  end
+  return a.start_col < b.end_col and b.start_col < a.end_col
+end
+
+---Apply the fix covering the cursor line (ISS-028).
+---
+---Panel selection is list order, not cursor position, so `accept` can edit
+---somewhere the user is not looking. This is the "fix the thing I am on"
+---operation.
+---@param bufnr integer|nil
+---@return boolean applied
+function M.apply_current(bufnr)
+  bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return false
+  end
+
+  local lnum = vim.api.nvim_win_get_cursor(0)[1]
+  local candidates = {}
+  for index, suggestion in ipairs(state.get_suggestions(bufnr) or {}) do
+    local fix = suggestion.fix
+    if fix and lnum >= fix.start_lnum and lnum <= fix.end_lnum then
+      table.insert(candidates, { index = index, suggestion = suggestion })
+    end
+  end
+
+  if #candidates == 0 then
+    vim.notify(string.format("pair.nvim: no applyable fix on line %d", lnum), vim.log.levels.INFO)
+    return false
+  end
+
+  -- More than one fix on a line is possible; take the most confident.
+  table.sort(candidates, function(a, b)
+    return (a.suggestion.confidence or 0) > (b.suggestion.confidence or 0)
+  end)
+
+  local chosen = candidates[1]
+  ui.state.cursor = chosen.index
+  M.accept()
+  return true
+end
+
+---Apply every applyable fix in the buffer as one undo step (ISS-028).
+---
+---Correctness comes from ordering, not from recomputing offsets: applied
+---bottom-up, each edit only moves text below lines already done. Overlapping
+---fixes are refused rather than guessed at - a partial apply corrupts the file,
+---which is worse than doing nothing.
+---@param bufnr integer|nil
+---@return integer applied
+---@return integer skipped
+function M.apply_all(bufnr)
+  bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return 0, 0
+  end
+
+  local suggestions = state.get_suggestions(bufnr) or {}
+  local fixable = {}
+  for _, suggestion in ipairs(suggestions) do
+    if suggestion.fix then
+      table.insert(fixable, suggestion)
+    end
+  end
+
+  if #fixable == 0 then
+    vim.notify("pair.nvim: nothing to apply - no suggestion in this buffer has a fix", vim.log.levels.INFO)
+    return 0, 0
+  end
+
+  -- One stale suggestion means every recorded column is suspect. Abort the
+  -- whole batch rather than apply an unknown prefix of it.
+  local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+  for _, suggestion in ipairs(fixable) do
+    if suggestion.changedtick and suggestion.changedtick ~= tick then
+      vim.notify(
+        "pair.nvim: buffer changed since these suggestions were made - re-run :PairAnalyze",
+        vim.log.levels.WARN
+      )
+      return 0, #fixable
+    end
+  end
+
+  -- Two phases, because position and confidence answer different questions.
+  --
+  -- Phase 1 - WHICH fixes win. Greedy by confidence: the most confident fix in
+  -- an overlapping group is the one to keep. Selecting by position instead
+  -- would let a weak fix win purely by sitting further right.
+  table.sort(fixable, function(a, b)
+    return (a.confidence or 0) > (b.confidence or 0)
+  end)
+
+  local chosen, skipped = {}, {}
+  for _, suggestion in ipairs(fixable) do
+    local conflict = false
+    for _, kept in ipairs(chosen) do
+      if fixes_overlap(suggestion.fix, kept.fix) then
+        conflict = true
+        break
+      end
+    end
+    if conflict then
+      table.insert(skipped, suggestion)
+    else
+      table.insert(chosen, suggestion)
+    end
+  end
+
+  -- Phase 2 - in WHAT ORDER to apply them. Bottom-up, so each edit only moves
+  -- text below the lines already done.
+  local applied = chosen
+  table.sort(applied, function(a, b)
+    if a.fix.start_lnum ~= b.fix.start_lnum then
+      return a.fix.start_lnum > b.fix.start_lnum
+    end
+    return a.fix.start_col > b.fix.start_col
+  end)
+
+  -- A single undo block: one `u` restores the original buffer.
+  local ok = true
+  local first = true
+  for _, suggestion in ipairs(applied) do
+    if not first then
+      pcall(vim.cmd, "silent! undojoin")
+    end
+    first = false
+    local done, err = M.apply_fix(bufnr, suggestion.fix)
+    if not done then
+      vim.notify("pair.nvim: could not apply fix: " .. tostring(err), vim.log.levels.ERROR)
+      ok = false
+      break
+    end
+    state.accept_suggestion(bufnr, suggestion)
+    feedback.record(suggestion, "accepted", feedback_extra(bufnr))
+  end
+
+  if #skipped > 0 then
+    vim.notify(
+      string.format("pair.nvim: applied %d, skipped %d overlapping fix(es)", #applied, #skipped),
+      vim.log.levels.WARN
+    )
+  end
+
+  ui.show_recommendations(state.get_suggestions(bufnr) or {}, bufnr)
+  M.schedule_analysis(bufnr)
+  return ok and #applied or 0, #skipped
+end
+
 function M.reject()
   local suggestion = ui.current_suggestion()
   if not suggestion then
@@ -514,6 +677,12 @@ function M.setup_keymaps()
   -- Act on suggestions from the code buffer, so accepting does not require
   -- jumping into the panel and back out again.
   map(km.apply, M.accept, "pair: apply the selected suggestion")
+  map(km.apply_current, function()
+    M.apply_current()
+  end, "pair: apply the fix on this line")
+  map(km.apply_all, function()
+    M.apply_all()
+  end, "pair: apply every fix in this buffer")
   map(km.next, function()
     ui.move(1)
   end, "pair: select next suggestion")

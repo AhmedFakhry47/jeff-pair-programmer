@@ -1,0 +1,212 @@
+-- ISS-028: apply the fix on this line, or every fix in the buffer.
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+local agent = require("pair.core.agent")
+local state = require("pair.core.state_manager")
+local ui = require("pair.ui.rendering_engine")
+
+---Build a buffer with suggestions already registered, bypassing the model.
+---@param lines string[]
+---@param make fun(bufnr: integer): table[]
+local function with_suggestions(lines, make, fn)
+  config.setup({ filetypes = { "javascript" }, auto_trigger = false })
+  local bufnr = t.make_buffer(lines, "javascript")
+  vim.api.nvim_set_current_buf(bufnr)
+  state.register_buffer(bufnr, "javascript")
+
+  local suggestions = make(bufnr)
+  state.set_suggestions(bufnr, suggestions)
+  ui.state.suggestions = {}
+  ui.show_recommendations(suggestions, bufnr)
+
+  local ok, err = pcall(fn, bufnr, suggestions)
+
+  ui.close()
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end
+  config.reset()
+  if not ok then
+    error(err)
+  end
+end
+
+---A replace-range fix, as the `==` -> `===` rule produces.
+local function eq_fix(bufnr, lnum, col)
+  return {
+    rule = "R004",
+    title = "Loose equality comparison",
+    severity = "info",
+    confidence = 0.75,
+    lnum = lnum,
+    changedtick = vim.api.nvim_buf_get_changedtick(bufnr),
+    fix = {
+      kind = "replace",
+      start_lnum = lnum,
+      start_col = col,
+      end_lnum = lnum,
+      end_col = col + 2,
+      replacement = { "===" },
+    },
+  }
+end
+
+describe("apply_current", function()
+  it("applies the fix covering the cursor line and only that one", function()
+    with_suggestions({
+      "if (a == 1) {",
+      "  const b = 2;",
+      "}",
+      "if (c == 3) {}",
+    }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 4, 6) }
+    end, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 4, 0 })
+      local applied = agent.apply_current(bufnr)
+
+      expect.truthy(applied)
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[4], "if (c === 3) {}", "the fix on the cursor line applied")
+      expect.equal(lines[1], "if (a == 1) {", "the other line is untouched")
+    end)
+  end)
+
+  it("reports and changes nothing when the cursor line has no fix", function()
+    with_suggestions({ "if (a == 1) {", "  const b = 2;", "}" }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6) }
+    end, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+
+      local applied = agent.apply_current(bufnr)
+
+      expect.falsy(applied, "nothing on this line")
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before, "buffer untouched")
+    end)
+  end)
+
+  it("picks the most confident when a line carries several fixes", function()
+    with_suggestions({ "if (a == 1) {}" }, function(bufnr)
+      local low = eq_fix(bufnr, 1, 6)
+      low.confidence = 0.2
+      low.fix.replacement = { "!==" }
+      local high = eq_fix(bufnr, 1, 6)
+      high.confidence = 0.9
+      return { low, high }
+    end, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      agent.apply_current(bufnr)
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1], "if (a === 1) {}")
+    end)
+  end)
+end)
+
+describe("apply_all", function()
+  it("applies every fix, and matches applying them by hand", function()
+    -- Three fixes on separate lines. The bottom-up ordering is the whole point:
+    -- applied top-down, each edit shifts the coordinates of the ones below.
+    with_suggestions({
+      "if (a == 1) {",
+      "  if (b == 2) {",
+      "    return c == 3;",
+      "  }",
+      "}",
+    }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 2, 8), eq_fix(bufnr, 3, 13) }
+    end, function(bufnr)
+      local applied, skipped = agent.apply_all(bufnr)
+
+      expect.equal(applied, 3)
+      expect.equal(skipped, 0)
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), {
+        "if (a === 1) {",
+        "  if (b === 2) {",
+        "    return c === 3;",
+        "  }",
+        "}",
+      })
+    end)
+  end)
+
+  it("is a single undo step", function()
+    with_suggestions({ "if (a == 1) {", "  if (b == 2) {}", "}" }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 2, 8) }
+    end, function(bufnr)
+      local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+
+      agent.apply_all(bufnr)
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1], "if (a === 1) {")
+
+      vim.cmd("silent! undo")
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before, "one undo restores everything")
+    end)
+  end)
+
+  it("refuses overlapping fixes instead of corrupting the line", function()
+    with_suggestions({ "if (a == 1) {}" }, function(bufnr)
+      local first = eq_fix(bufnr, 1, 6)
+      first.confidence = 0.9
+      local second = eq_fix(bufnr, 1, 7) -- overlaps [6,8) with [7,9)
+      second.confidence = 0.4
+      return { first, second }
+    end, function(bufnr)
+      local applied, skipped = agent.apply_all(bufnr)
+
+      expect.equal(applied, 1, "only one of an overlapping pair")
+      expect.equal(skipped, 1)
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1], "if (a === 1) {}", "line is coherent")
+    end)
+  end)
+
+  it("aborts entirely when the buffer changed since analysis", function()
+    with_suggestions({ "if (a == 1) {", "  if (b == 2) {}", "}" }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 2, 8) }
+    end, function(bufnr)
+      -- The user typed after the suggestions were produced.
+      vim.api.nvim_buf_set_lines(bufnr, 3, 3, false, { "// a new line" })
+      local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+
+      local applied, skipped = agent.apply_all(bufnr)
+
+      expect.equal(applied, 0, "nothing applied")
+      expect.equal(skipped, 2)
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before, "no partial apply")
+    end)
+  end)
+
+  it("leaves advisory findings alone", function()
+    with_suggestions({ "if (a == 1) {}" }, function(bufnr)
+      return {
+        eq_fix(bufnr, 1, 6),
+        -- No fix: R011, R012, R013, R014, R016 are all like this.
+        { rule = "R011", title = "6 parameters", severity = "info", confidence = 0.7, lnum = 1 },
+      }
+    end, function(bufnr)
+      local applied, skipped = agent.apply_all(bufnr)
+
+      expect.equal(applied, 1, "only the one with a fix")
+      expect.equal(skipped, 0, "an advisory finding is not a skipped fix")
+
+      local remaining = state.get_suggestions(bufnr) or {}
+      local kept = false
+      for _, s in ipairs(remaining) do
+        if s.rule == "R011" then
+          kept = true
+        end
+      end
+      expect.truthy(kept, "advisory findings must not be silently dropped")
+    end)
+  end)
+
+  it("reports when there is nothing to apply", function()
+    with_suggestions({ "const a = 1;" }, function()
+      return { { rule = "R011", title = "6 parameters", severity = "info", confidence = 0.7, lnum = 1 } }
+    end, function(bufnr)
+      local applied, skipped = agent.apply_all(bufnr)
+      expect.equal(applied, 0)
+      expect.equal(skipped, 0)
+    end)
+  end)
+end)

@@ -16,6 +16,18 @@ command("PairAnalyze", function()
   vim.notify(string.format("pair.nvim: %d suggestion(s)", #suggestions), vim.log.levels.INFO)
 end, { desc = "Analyse the current buffer now" })
 
+command("PairApplyAll", function()
+  local applied, skipped = require("pair.core.agent").apply_all()
+  vim.notify(
+    string.format("pair.nvim: applied %d fix(es)%s", applied, skipped > 0 and (", skipped " .. skipped) or ""),
+    vim.log.levels.INFO
+  )
+end, { desc = "Apply every applyable fix in this buffer, as one undo step" })
+
+command("PairApplyLine", function()
+  require("pair.core.agent").apply_current()
+end, { desc = "Apply the fix covering the cursor line" })
+
 command("PairToggle", function()
   require("pair").toggle()
 end, { desc = "Toggle the suggestion panel" })
