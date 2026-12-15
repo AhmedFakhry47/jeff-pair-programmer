@@ -305,6 +305,23 @@ describe("structural rules", function()
     expect.equal(#by_rule(run_rules(lua_global, "lua"), "R015"), 0, "a global is not file-private")
   end)
 
+  it("R014 names the call in its reason (regression)", function()
+    -- Read `bare`, an undefined global, so every R014 reason said
+    -- "nil() is expensive...". Invisible to the test suite because nothing
+    -- asserted the reason text - and visible to every user who read the panel.
+    local findings = run_rules({
+      "def handler(rows):",
+      "    for row in rows:",
+      "        payload = json.loads(row)",
+      "    return rows",
+    }, "python")
+
+    local r014 = by_rule(findings, "R014")
+    expect.equal(#r014, 1, "json.loads in a loop")
+    expect.matches(r014[1].reason, "json%.loads%(%) is expensive", "the reason names the call")
+    expect.falsy(r014[1].reason:match("nil%(%)"), "never the string nil")
+  end)
+
   it("R010 and R012 respect their thresholds", function()
     local long = {}
     for i = 1, 80 do

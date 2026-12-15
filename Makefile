@@ -48,6 +48,11 @@ smoke:
 ## Static analysis. Skipped locally when absent, but NEVER skipped in CI:
 ## five CI runs failed on lint while `make check` printed "skipping" locally,
 ## which is exactly how the breakage went unnoticed.
+# luarocks installs into ~/.luarocks/bin, which is not on PATH by default.
+# Without this, `make lint` silently skipped locally while CI - where the tool
+# IS on PATH - failed. A local check that cannot fail is worse than no check.
+export PATH := $(HOME)/.luarocks/bin:$(PATH)
+
 lint:
 	@if command -v luacheck >/dev/null 2>&1; then \
 		luacheck lua plugin tests; \

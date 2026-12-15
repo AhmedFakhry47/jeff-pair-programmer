@@ -231,7 +231,7 @@ function M.loop_invariant_work(context)
             lnum = call.lnum,
             reason = string.format(
               "%s() is expensive and is being called on every iteration of a loop in %s. If the result does not depend on the loop variable, hoist it out.",
-              bare,
+              label,
               fn.name
             ),
           })
