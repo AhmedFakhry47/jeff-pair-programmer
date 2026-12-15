@@ -186,13 +186,47 @@ function M.to_suggestions(completion, context)
     table.remove(lines)
   end
 
+  -- Where this block will sit. Needed before truncation, because "has the
+  -- model left the block?" is a question about the target indentation.
+  local line_text = ""
+  if window and window.lines then
+    line_text = window.lines[window.cursor_lnum - window.start_lnum + 1] or ""
+  end
+  local before_cursor = line_text:sub(1, (window and window.cursor_col) or 0)
+  local blank_before = before_cursor:match("^%s*$") ~= nil
+  local cursor_indent = line_text:match("^(%s*)") or ""
+
+  local insertion_indent
+  if context.bufnr and vim.api.nvim_buf_is_valid(context.bufnr) and window then
+    if blank_before and #before_cursor == 0 then
+      insertion_indent = indent.for_blank_line(context.bufnr, window.cursor_lnum)
+    elseif blank_before then
+      insertion_indent = before_cursor
+    else
+      insertion_indent = cursor_indent or ""
+    end
+  else
+    insertion_indent = cursor_indent or ""
+  end
+
   -- Stop at the point the model leaves the block being written. Observed
   -- without this: completing inside a function body ran on past the function
-  -- and appended `if __name__ == "__main__":`, which is not what was asked
-  -- for. A non-blank line back at column 0 means the block has ended.
-  local cursor_indent = context.window
-    and (context.window.lines[context.window.cursor_lnum - context.window.start_lnum + 1] or ""):match("^(%s*)")
-  if cfg.multiline and cursor_indent and #cursor_indent > 0 then
+  -- and appended `if __name__ == "__main__":`.
+  --
+  -- The test used to be the CURSOR line's indentation, which is empty when the
+  -- cursor sits on a fresh blank line - so on exactly the common case the
+  -- truncation was skipped. Worse than cosmetic: the stray column-0 line then
+  -- became the minimum indent, and re-indenting against it pushed the entire
+  -- block one level too deep, producing an IndentationError.
+  local model_indents = false
+  for _, line in ipairs(lines) do
+    if line:match("%S") then
+      model_indents = line:match("^%s") ~= nil
+      break
+    end
+  end
+
+  if cfg.multiline and #insertion_indent > 0 and model_indents then
     for i = 2, #lines do
       local line = lines[i]
       if line:match("%S") and not line:match("^%s") then
@@ -233,34 +267,30 @@ function M.to_suggestions(completion, context)
   -- Re-indenting later, inside the apply path, made the two disagree - and
   -- reindent was in fact never called there at all.
   if context.bufnr and vim.api.nvim_buf_is_valid(context.bufnr) then
-    -- Where the inserted block should sit. At column 0 the line carries no
-    -- indentation to continue, and the model's own guess is not trustworthy:
-    -- completing a body indented 4 it emitted 8, which Python rejects. The
-    -- buffer is the authority, so ask it.
-    local base = cursor_indent or ""
-    if window and window.cursor_col == 0 then
-      base = indent.for_blank_line(context.bufnr, window.cursor_lnum)
-    end
+    local base = insertion_indent
 
-    -- Continuation lines first: reindent anchors them to `base`, so `base` has
-    -- to be the corrected value before this runs, or every line after the
-    -- first lands at column 0.
+    -- Continuation lines first: reindent anchors them to `base`, so `base`
+    -- must already be correct or everything after line 1 is wrong.
     if multiline then
-      lines = indent.reindent(lines, context.bufnr, base)
+      -- At column 0 the model indents line 1 as well, so it can anchor the
+      -- rest. Mid-line it cannot: the prefix supplied that indentation.
+      lines = indent.reindent(lines, context.bufnr, base, blank_before and #before_cursor == 0)
       first = lines[1] or first
     end
 
-    -- reindent leaves line 1 alone, because normally the prefix already
-    -- supplies its indentation. At column 0 nothing does.
-    if window and window.cursor_col == 0 then
-      for index, line in ipairs(lines) do
-        if line:gsub("%s+$", "") ~= "" then
-          lines[index] = base .. line:gsub("^%s+", "")
-          break
-        end
-      end
-      first = lines[1] or first
+    -- Only line 1 needs this. It is the text that lands AT the cursor, where
+    -- the buffer may supply the indentation, none of it, or all of it already.
+    -- Lines 2+ start on fresh lines and reindent has placed them against
+    -- `base` - reaching into those strips indentation that was already right.
+    --
+    -- A blank line 1 means the model chose to start on the next line; there is
+    -- nothing at the cursor to normalise.
+    if lines[1] and lines[1]:gsub("%s+$", "") ~= "" then
+      local stripped = lines[1]:gsub("^%s+", "")
+      -- Prefix only when the buffer has nothing before the cursor to supply it.
+      lines[1] = (blank_before and #before_cursor == 0) and (base .. stripped) or stripped
     end
+    first = lines[1] or first
   end
 
   local reason

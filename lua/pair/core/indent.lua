@@ -48,7 +48,12 @@ end
 ---@param bufnr integer
 ---@param base_indent string leading whitespace of the cursor line
 ---@return string[]
-function M.reindent(lines, bufnr, base_indent)
+---@param lines string[]
+---@param bufnr integer
+---@param base_indent string
+---@param first_line_absolute boolean|nil line 1 carries real indentation
+---@return string[]
+function M.reindent(lines, bufnr, base_indent, first_line_absolute)
   if #lines <= 1 then
     return lines
   end
@@ -81,6 +86,22 @@ function M.reindent(lines, bufnr, base_indent)
 
   if min_width == nil then
     return { lines[1] }
+  end
+
+  -- When the prefix ended at column 0, the model indents line 1 too, and that
+  -- indent is the block's base level - a better reference than the minimum
+  -- over continuation lines, which guesses.
+  --
+  -- Mid-line it is the opposite: line 1 continues text the prefix already
+  -- indented, so its leading whitespace is 0 and means nothing. Anchoring to
+  -- it there would push every continuation line one level too deep. The caller
+  -- knows which case it is; this function cannot tell.
+  if first_line_absolute and lines[1]:match("%S") then
+    local first_width = M.indent_width(lines[1], tabstop)
+    if first_width < min_width then
+      min_width = first_width
+      widths[first_width] = true
+    end
   end
 
   -- The model's own indentation step: the smallest gap between the distinct

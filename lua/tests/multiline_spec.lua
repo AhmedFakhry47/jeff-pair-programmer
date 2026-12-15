@@ -316,6 +316,171 @@ describe("indentation of an inserted completion", function()
     config.reset()
   end)
 
+  it("does not double the indent when the blank line already has some", function()
+    -- `o` auto-indents, so the cursor sits at column 4 on a whitespace-only
+    -- line. The buffer supplies those 4 columns; the model supplies 4 of its
+    -- own. Adding both produced an 8-space body inside a 4-space function.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = false },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("    revenue = {}\n    for row in rows:\n        revenue[row] = 1\n    return revenue")
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "import json",
+      "",
+      "def revenue_by_region(path):",
+      "    rows = load_rows(path)",
+      "    ",
+    }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 6, 4 })
+
+    pair.analyze(bufnr)
+    local suggestion = state.get_suggestions(bufnr)[1]
+    expect.truthy(suggestion and suggestion.fix)
+
+    agent.apply_fix(bufnr, suggestion.fix)
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    expect.equal(lines[6], "    revenue = {}", "four, not eight")
+    expect.equal(lines[7], "    for row in rows:")
+    expect.equal(lines[8], "        revenue[row] = 1", "one level deeper, relative to four")
+    expect.equal(lines[9], "    return revenue")
+
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("anchors to line 1 when the model indented it too", function()
+    -- Completing from column 0, the model writes absolute indentation for
+    -- every line including the first. Anchoring to the minimum of the
+    -- continuation lines instead pushed the body a level too deep.
+    local bufnr = t.make_buffer({ "def f():", "" }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+
+    local out = indent.reindent({
+      "    rows = load_rows(path)",
+      "",
+      "    revenue = {}",
+      "    for row in rows:",
+      "        region = row['region']",
+    }, bufnr, "    ", true)
+
+    expect.equal(out[1], "    rows = load_rows(path)", "line 1 untouched; the caller places it")
+    expect.equal(out[3], "    revenue = {}", "same level as line 1, not one deeper")
+    expect.equal(out[4], "    for row in rows:")
+    expect.equal(out[5], "        region = row['region']", "genuinely nested, so one deeper")
+
+    -- Mid-line, line 1 has no meaningful indent and must not be the anchor.
+    local midline = indent.reindent({
+      "totals = {}",
+      "    for row in rows:",
+      "        totals[row] = 1",
+    }, bufnr, "    ", false)
+    expect.equal(midline[2], "    for row in rows:", "continuation stays at the body level")
+    expect.equal(midline[3], "        totals[row] = 1")
+
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end)
+
+  it("stops at module level when completing on a blank line", function()
+    -- The model ran past the function and emitted `if __name__ == "__main__":`
+    -- at column 0. The truncation that exists for this only ran when the
+    -- CURSOR line was indented - and on a fresh blank line it is not. The
+    -- stray column-0 line then became the minimum indent and dragged the whole
+    -- block a level deeper, producing an IndentationError.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = false },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub(
+      "    rows = load_rows(path)\n    totals = {}\n    return totals\n\n\n"
+        .. "if __name__ == '__main__':\n    print(totals)"
+    )
+
+    local bufnr = t.make_buffer({
+      "import csv",
+      "",
+      "def revenue_by_region(path):",
+      "",
+    }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+
+    pair.analyze(bufnr)
+    local suggestion = state.get_suggestions(bufnr)[1]
+    expect.truthy(suggestion and suggestion.fix)
+
+    local text = table.concat(suggestion.fix.replacement, "\n")
+    expect.falsy(text:match("__main__"), "module-level code is not part of this function")
+
+    agent.apply_fix(bufnr, suggestion.fix)
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    expect.equal(lines[4], "    rows = load_rows(path)", "body at four, not eight")
+    expect.equal(lines[5], "    totals = {}")
+    expect.equal(lines[6], "    return totals")
+
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("keeps a block the model wrote entirely at column 0", function()
+    -- The opposite case: if the model's own first line is at column 0, then
+    -- column 0 is its body level and truncating there would discard
+    -- everything.
+    pair.setup({
+      filetypes = { "python" },
+      providers = { "local_llm" },
+      local_llm = { enabled = true, multiline = true },
+      suggestions = { minimum_confidence = 0 },
+      ui = { auto_open = false },
+      auto_trigger = false,
+    })
+    providers.initialize()
+    stub("totals = {}\nreturn totals")
+
+    -- Padded past min_context_chars: a short fixture makes the provider
+    -- decline, and the failure looks like a bug in the code under test.
+    local bufnr = t.make_buffer({ "import csv", "import json", "", "def totals_for(rows):", "" }, "python")
+    vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })
+    vim.api.nvim_set_option_value("shiftwidth", 4, { buf = bufnr })
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.api.nvim_win_set_cursor(0, { 5, 0 })
+
+    pair.analyze(bufnr)
+    local suggestion = state.get_suggestions(bufnr)[1]
+    expect.truthy(suggestion and suggestion.fix, "a completion was produced")
+    agent.apply_fix(bufnr, suggestion.fix)
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    expect.equal(lines[5], "    totals = {}")
+    expect.equal(lines[6], "    return totals", "both lines kept, both indented")
+
+    llm.request = nil
+    pair.detach(bufnr)
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
   it("indents one level deeper after a line that opens a block", function()
     local bufnr = t.make_buffer({ "def f():", "" }, "python")
     vim.api.nvim_set_option_value("expandtab", true, { buf = bufnr })

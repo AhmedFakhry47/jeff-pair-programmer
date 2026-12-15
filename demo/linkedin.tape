@@ -1,11 +1,15 @@
-# vhs tape: records a real session against the user's own Neovim config.
+# vhs tape: a real session against the installed config and local model.
 #
-# Not a mock-up. This drives the installed plugin, the installed local model
-# and the real keymaps, in a real terminal.
+# Two scenes:
+#   1. Code that already exists - Jeff finds the smells and warns about them.
+#   2. Code being written line by line - completions, with the suggestion
+#      list navigated rather than blindly accepted.
 #
-#   vhs demo/linkedin.tape
+#   ./demo/record.sh
 #
-# Outputs demo/out/pair-demo.mp4 and demo/out/pair-demo.gif
+# Copilot is disabled for the recording (g:loaded_copilot). It attaches as an
+# LSP client and its name sits in the statusline, which is confusing in a demo
+# of a different tool.
 
 Output demo/out/pair-demo.mp4
 Output demo/out/pair-demo.gif
@@ -14,20 +18,19 @@ Require nvim
 
 Set Shell "bash"
 Set FontFamily "JetBrainsMono Nerd Font"
-Set FontSize 15
-Set Width 1600
+Set FontSize 14
+Set Width 1800
 Set Height 1000
-Set Padding 24
+Set Padding 22
 Set Theme "Catppuccin Mocha"
-Set TypingSpeed 55ms
+Set TypingSpeed 50ms
 Set WindowBar Colorful
-Set WindowBarSize 36
+Set WindowBarSize 34
 Set BorderRadius 10
 
-# Pre-warm the model off camera. A recording takes minutes, so by the time the
-# completion step arrives the daemon has usually evicted the model and the
-# next request pays a ~16s cold load. Warming it keeps the demo honest - the
-# ~2s you see is the real warm latency, not a staged number.
+# Pre-warm the model off camera: a recording takes minutes, and an idle daemon
+# evicts the model, so the next request would pay a ~16s cold load. The latency
+# on camera is warm latency.
 Hide
 Type "bash demo/warm.sh"
 Enter
@@ -36,26 +39,41 @@ Type "clear"
 Enter
 Show
 
-# ---------------------------------------------------------------- the file
-Type "cat demo/out/demo.py"
-Enter
-Sleep 3s
+# =====================================================================
+# SCENE 1 - inherited code. What is wrong with it?
+# =====================================================================
 
-# ---------------------------------------------------------------- open it
-Type "nvim demo/out/demo.py"
+Type "# Scene 1: a file nobody has read in two years."
 Enter
-Sleep 6s
+Sleep 2s
 
-# Findings appear on their own - no command needed.
+Type "nvim --cmd 'let g:loaded_copilot = 1' demo/out/smells.py"
+Enter
+Sleep 7s
+
+# Findings arrive on their own, no command required.
 Sleep 4s
 
-# ---------------------------------------------------------------- read them
-Escape
-Type ":PairAnalyze"
-Enter
+# Walk the list. The marker moves; each entry names the measurement it made.
+Space
+Type "aj"
+Sleep 2500ms
+Space
+Type "aj"
+Sleep 2500ms
+Space
+Type "aj"
+Sleep 2500ms
+Space
+Type "aj"
+Sleep 2500ms
+
+# Back up one - the list is navigable in both directions.
+Space
+Type "ak"
 Sleep 3s
 
-# ------------------------------------------- fix one specific line (line 17)
+# Fix one specific line.
 Type ":17"
 Enter
 Sleep 1500ms
@@ -63,40 +81,64 @@ Space
 Type "al"
 Sleep 3s
 
-# ------------------------------------------- then everything else in one step
+# Then every remaining mechanical fix, as one undo step.
 Type ":PairApplyAll"
 Enter
 Sleep 4s
 
-# ---------------------------------------------------------------- the model
-Type "G"
-Sleep 500ms
-# `o` auto-indents to the body level already. Typing a further indent here is
-# what produced an eight-space insertion in an earlier take.
-Type "o"
-Sleep 800ms
+# The advisory findings stay: "7 parameters" has no mechanical repair.
+Sleep 3s
 
-# Leave insert mode BEFORE the model runs. Neovim strips a whitespace-only
-# line on Escape, which changes the buffer and invalidates any suggestion
-# generated while the cursor was still inside it.
-Escape
-Sleep 14s
-
-# The panel shows the whole proposed block before anything is inserted.
+Type ":qa!"
+Enter
 Sleep 2s
 
-# Apply the fix on this line. The panel still holds advisory findings that
-# have no fix, so "apply what is on my line" is the gesture that matters here.
+# =====================================================================
+# SCENE 2 - new code, written a line at a time
+# =====================================================================
+
+Type "clear"
+Enter
+Sleep 500ms
+Type "# Scene 2: writing a new function, line by line."
+Enter
+Sleep 2s
+
+Type "nvim --cmd 'let g:loaded_copilot = 1' demo/out/build.py"
+Enter
+Sleep 7s
+
+# Start the body. `o` auto-indents to the right level already.
+Type "G"
+Sleep 500ms
+Type "o"
+Sleep 800ms
+Escape
+Sleep 12s
+
+# The panel previews every line before anything is inserted.
+Sleep 2s
+
+# Apply what is on this line.
 Space
 Type "al"
 Sleep 4s
 
-# ---------------------------------------------------------------- it compiles
+# Keep going: another line, another completion.
+Type "o"
+Sleep 800ms
+Escape
+Sleep 12s
+Space
+Type "al"
+Sleep 4s
+
+# Save and prove the result is valid Python.
 Escape
 Type ":w"
 Enter
 Sleep 1s
-Type ":!./demo/check.sh"
+Type ":!./demo/check.sh build"
 Enter
 Sleep 4s
 

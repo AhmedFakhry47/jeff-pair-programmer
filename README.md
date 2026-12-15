@@ -9,10 +9,11 @@ completes code at the cursor and answers questions about it.
 
 ![pair.nvim finding four defects, applying the fixes, and completing an unfinished function](demo/pair-demo.gif)
 
-*A real session, not a mock-up: `vhs demo/linkedin.tape` records it against an
-installed config and a local `qwen2.5-coder:3b`. It finds four defects, fixes
-one line with `<leader>al` and the rest with `:PairApplyAll`, completes the
-unfinished function, and the result compiles.*
+*A real session, not a mock-up — `./demo/record.sh` reproduces it against an
+installed config and a local `qwen2.5-coder:3b`. Two scenes: inherited code,
+where it reports six smells and the list is navigated before anything is
+applied; and a new function written a line at a time from model completions.
+Both files compile afterwards.*
 
 ## What it does, and what it doesn't
 
