@@ -31,10 +31,10 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (187 assertions) + smoke + eval
+make check    # lint + format + test (272 assertions) + smoke + eval
 ```
 
-**v0.1.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
+**v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
 
 Versioned 0.x on purpose: it works and is tested, but the eval corpus is small
 (4 files), there is no completion benchmark yet, and the interactive UI has had
@@ -430,7 +430,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 187 assertions in a real Neovim (no external deps)
+make test         # 272 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)
@@ -549,14 +549,26 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for conventions.
 
 ## Branches
 
-- `main` — release
-- `first-release` — current integration branch
+- `main` — released code
+- `first-release` — integration branch, merged into `main` at each release
 
 ## License
 
 Apache License 2.0 — see [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
 
-Permissive: use, modify, redistribute and sell, including in closed-source
-products. Apache-2.0 additionally grants patent rights from contributors and
-requires that modified files state they were changed. Note that it is **not**
-compatible with GPLv2 (it is with GPLv3).
+**You may** use, modify, redistribute and sell this software, including inside
+closed-source products, without asking permission or paying anything.
+
+**You must**, if you redistribute it or a derivative:
+
+- keep the copyright notice and the contents of [NOTICE](./NOTICE), which is
+  what credits the author — this is the attribution requirement, and it is a
+  licence condition rather than a courtesy (Apache-2.0 §4);
+- include a copy of the licence;
+- state which files you changed.
+
+Apache-2.0 also grants patent rights from contributors, and is compatible with
+GPLv3 but **not** GPLv2.
+
+> Copyright 2026 Ahmed Fakhry. If you build on this, keeping NOTICE intact is
+> all the credit that is asked for.
