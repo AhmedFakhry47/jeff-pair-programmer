@@ -374,6 +374,71 @@ describe("local_llm provider", function()
     end)
   end)
 
+  describe("block-end stop tokens", function()
+    ---Context with a chosen language, since the shared helper is javascript.
+    local function ctx_lang(language)
+      local c = ctx({ "function f() {", "  " }, 2, 2)
+      c.metadata.language = language
+      c.file = { filetype = language }
+      return c
+    end
+
+    it("tells the model where to stop in multi-line mode", function()
+      enable({ local_llm = { multiline = true } })
+      local record = stub("x = 1")
+
+      generator.generate(ctx_lang("python"), function() end)
+
+      local joined = table.concat(record.bodies[1].options.stop, "|")
+      expect.matches(joined, "def ", "a new def means the block ended")
+      expect.matches(joined, "__name__", "module-level code is not part of the function")
+      expect.falsy(joined:match("^\n|") or joined:match("|\n|"), "the bare newline stop is still dropped")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("uses the language's own block markers", function()
+      enable({ local_llm = { multiline = true } })
+      local record = stub("x = 1")
+
+      generator.generate(ctx_lang("javascript"), function() end)
+
+      local joined = table.concat(record.bodies[1].options.stop, "|")
+      expect.matches(joined, "function ", "javascript markers")
+      expect.falsy(joined:match("__name__"), "python markers do not leak into javascript")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("falls back to a generic marker for unknown languages", function()
+      enable({ local_llm = { multiline = true } })
+      local record = stub("x = 1")
+
+      generator.generate(ctx_lang("haskell"), function() end)
+
+      local joined = table.concat(record.bodies[1].options.stop, "|")
+      expect.matches(joined, "\n\n\n", "a blank gap still ends a block")
+
+      llm.request = nil
+      config.reset()
+    end)
+
+    it("adds none of them in single-line mode", function()
+      enable({ local_llm = { multiline = false } })
+      local record = stub("x = 1")
+
+      generator.generate(ctx_lang("python"), function() end)
+
+      local joined = table.concat(record.bodies[1].options.stop, "|")
+      expect.falsy(joined:match("__name__"), "the newline stop already ends it")
+
+      llm.request = nil
+      config.reset()
+    end)
+  end)
+
   describe("error classification", function()
     it("reports a timeout as a timeout and forgets readiness", function()
       enable()

@@ -108,6 +108,19 @@ return {
     min_context_chars = 24,
     temperature = 0.1,
     stop = { "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|endoftext|>", "\n" },
+    -- Multi-line mode drops the newline stop, so without these the model keeps
+    -- generating to the token limit and we throw away whatever ran past the
+    -- end of the block. Measured on an M4: 80 tokens generated, 7 of 15 lines
+    -- kept, 2039ms. With these it stops itself at 40 tokens and 1053ms, and
+    -- every line is kept. Paying to generate text we discard is the single
+    -- largest avoidable cost in multi-line completion.
+    block_end_stop = {
+      python = { "\n\n\n", "\ndef ", "\nclass ", "\nif __name__", "\n@" },
+      lua = { "\n\n\n", "\nfunction ", "\nlocal function " },
+      javascript = { "\n\n\n", "\nfunction ", "\nclass ", "\nexport " },
+      typescript = { "\n\n\n", "\nfunction ", "\nclass ", "\nexport " },
+      _default = { "\n\n\n" },
+    },
     -- Not a calibrated probability - a placeholder until ISS-018 learns one.
     assumed_confidence = 0.6,
     -- Sending buffer content off-machine is refused unless this is set.

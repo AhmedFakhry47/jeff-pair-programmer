@@ -396,6 +396,14 @@ function M.generate(context, callback)
             table.insert(out, token)
           end
         end
+        -- Tell the model where the block ends instead of generating past it
+        -- and truncating afterwards. The post-hoc truncation stays as a
+        -- safety net for models that ignore stops.
+        local ends = cfg.block_end_stop or {}
+        local lang = (context.file and context.file.filetype) or (context.metadata and context.metadata.language) or ""
+        for _, token in ipairs(ends[lang] or ends._default or {}) do
+          table.insert(out, token)
+        end
         return out
       end)(),
     },
