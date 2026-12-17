@@ -45,6 +45,8 @@ end
 
 ---Built-in providers. Safe to call repeatedly.
 function M.initialize()
+  -- Stale completions must not survive a reconfiguration.
+  require("pair.core.completion_cache").clear()
   M.register(require("pair.providers.rules"))
   M.register(require("pair.providers.local_llm"))
   return M._registered

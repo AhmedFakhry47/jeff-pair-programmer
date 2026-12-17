@@ -11,6 +11,7 @@
 local config = require("pair.config")
 local indent = require("pair.core.indent")
 local prompt_builder = require("pair.core.prompt")
+local cache = require("pair.core.completion_cache")
 
 local M = {}
 
@@ -162,6 +163,31 @@ function M.supports(context)
   return context.window ~= nil and #context.window.lines > 0
 end
 
+---Remove the partial word the model restated from the front of a completion.
+---
+---FIM models frequently repeat the identifier under the cursor: with "    r"
+---typed, the answer comes back as "rows = load_rows(path)". Inserted verbatim
+---that gives "    rrows = load_rows(path)".
+---
+---Only the identifier is trimmed. A general longest-overlap match would also
+---eat leading whitespace and corrupt indentation in subtler ways.
+---@param text string first line of the completion
+---@param context table
+---@return string
+function M.trim_overlap(text, context)
+  local window = context.window
+  if not window or type(text) ~= "string" then
+    return text
+  end
+  local line_text = (window.lines and window.lines[window.cursor_lnum - window.start_lnum + 1]) or ""
+  local before = line_text:sub(1, window.cursor_col)
+  local partial = before:match("[%w_]+$")
+  if partial and text:sub(1, #partial) == partial then
+    return text:sub(#partial + 1)
+  end
+  return text
+end
+
 ---Turn a raw completion into a suggestion with an applyable fix.
 ---@param completion string
 ---@param context table
@@ -241,8 +267,22 @@ function M.to_suggestions(completion, context)
     end
   end
 
+  if window then
+    local trimmed = M.trim_overlap(lines[1] or "", context)
+    if trimmed ~= lines[1] then
+      lines[1] = trimmed
+      if lines[1] == "" and #lines == 1 then
+        return {}
+      end
+    end
+  end
+
   local first = lines[1] or ""
   local multiline = cfg.multiline and #lines > 1
+  -- Mid-word, a ten-line block is both too slow and not what was asked.
+  if multiline and not cfg.multiline_while_typing and M.is_typing() then
+    multiline = false
+  end
 
   -- With the cursor at the end of a non-empty line, the model's first token is
   -- a newline, so lines[1] is blank. Judging applyability on lines[1] alone
@@ -333,6 +373,29 @@ function M.to_suggestions(completion, context)
   }
 end
 
+---The cursor line split at the cursor, with the line number, as a cache key.
+---
+---Stable under typing in a way the windowed prompt prefix is not: typing
+---appends to `before` and leaves `after` alone.
+---@param context table
+---@return string before
+---@return string after
+function M.cursor_split(context)
+  local window = context.window
+  if not window then
+    return "", ""
+  end
+  local line_text = (window.lines and window.lines[window.cursor_lnum - window.start_lnum + 1]) or ""
+  local col = window.cursor_col or 0
+  return string.format("%d:%s", window.cursor_lnum, line_text:sub(1, col)), line_text:sub(col + 1)
+end
+
+---Is the user mid-edit? Insert mode means a keystroke is probably next.
+---@return boolean
+function M.is_typing()
+  return vim.fn.mode():sub(1, 1) == "i"
+end
+
 ---@param context table
 ---@param callback fun(err: string|nil, suggestions: table[]|nil)
 function M.generate(context, callback)
@@ -372,6 +435,23 @@ function M.generate(context, callback)
     return
   end
 
+  -- Typing along with the model's own proposal is the common case while
+  -- writing. Re-asking costs 26-71ms for an answer already in hand, and
+  -- replaces the suggestion with an identical one, which flickers.
+  local want_block = cfg.multiline and (cfg.multiline_while_typing or not M.is_typing())
+  local mode = want_block and "multi" or "single"
+
+  -- Key the cache on the cursor LINE, not on the built prompt. The prompt's
+  -- prefix is a cursor-centred window: it shifts as the cursor moves, so two
+  -- consecutive keystrokes do not look like an extension of one another and
+  -- nothing ever matched. Measured: 0 hits in 10 keystrokes before this.
+  local key_before, key_after = M.cursor_split(context)
+  local reused = cache.reuse(context.bufnr, key_before, key_after, mode)
+  if reused then
+    callback(nil, M.to_suggestions(reused, context))
+    return
+  end
+
   M._cancelled = false
   M._inflight = transport()(cfg.endpoint .. "/api/generate", {
     model = cfg.model,
@@ -382,12 +462,13 @@ function M.generate(context, callback)
     raw = true,
     keep_alive = cfg.keep_alive,
     options = {
-      num_predict = cfg.multiline and cfg.multiline_max_tokens or cfg.max_tokens,
+      num_predict = (cfg.multiline and (cfg.multiline_while_typing or not M.is_typing())) and cfg.multiline_max_tokens
+        or cfg.max_tokens,
       temperature = cfg.temperature,
       -- A newline stop is what keeps single-line completions fast; multi-line
       -- mode must drop it or the model can never produce a second line.
       stop = (function()
-        if not cfg.multiline then
+        if not cfg.multiline or (not cfg.multiline_while_typing and M.is_typing()) then
           return cfg.stop
         end
         local out = {}
@@ -456,7 +537,18 @@ function M.generate(context, callback)
     -- The model answered, so it is resident: later requests use the tight
     -- warm deadline.
     M._ready = true
-    callback(nil, M.to_suggestions(decoded and decoded.response, context))
+    local completion = decoded and decoded.response
+    -- Keyed to the exact prefix and suffix it answered, so typing along with
+    -- it can be served without another request.
+    -- Store the text as it will be shown: the user types along with THAT, so
+    -- caching the raw response means the next keystroke never matches.
+    local cacheable = completion
+    if type(cacheable) == "string" then
+      local head, rest = cacheable:match("^([^\n]*)(.*)$")
+      cacheable = M.trim_overlap(head or "", context) .. (rest or "")
+    end
+    cache.store(context.bufnr, key_before, key_after, cacheable, mode)
+    callback(nil, M.to_suggestions(completion, context))
   end)
 end
 

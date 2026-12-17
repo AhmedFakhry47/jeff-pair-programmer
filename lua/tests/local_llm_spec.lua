@@ -353,8 +353,11 @@ describe("local_llm provider", function()
       expect.truthy(llm._ready)
       expect.equal(llm.current_timeout(), 1000)
 
+      -- A different context, as typing another character would produce. An
+      -- identical one is served from the completion cache and never reaches
+      -- the transport, which is correct but tests nothing about timeouts.
       local second = stub({ response = "y" })
-      generator.generate(ctx({ "a", "" }, 2), function() end)
+      generator.generate(ctx({ "a", "b" }, 2), function() end)
       expect.equal(second.last_timeout, 1000, "warm requests must not wait 20s")
 
       llm.request = nil

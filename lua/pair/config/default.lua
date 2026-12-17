@@ -93,6 +93,11 @@ return {
     -- Off by default because latency tracks tokens generated (~130ms for one
     -- line vs ~1.6s for 64 tokens).
     multiline = false,
+    -- Multi-line costs ~1.2s and single-line 26-71ms. A word takes 200-300ms
+    -- to type, so a block cannot be produced per keystroke and would be the
+    -- wrong answer mid-word anyway. While typing: one line. On leaving insert
+    -- mode or an explicit :PairAnalyze: the block, if multiline is on.
+    multiline_while_typing = false,
     multiline_max_tokens = 96,
     -- Multi-line generation measured at 1.8-2.3s for 96 tokens on an M4, so it
     -- needs its own deadline; reusing the single-line one guarantees a timeout
