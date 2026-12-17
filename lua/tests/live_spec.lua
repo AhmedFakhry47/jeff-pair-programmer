@@ -110,15 +110,15 @@ describe("typing budget", function()
     providers.initialize()
     local record = stub("totals = {}")
 
-    -- Pretend we are mid-insert.
-    local real_mode = vim.fn.mode
-    vim.fn.mode = function()
-      return "i"
+    -- Pretend we are mid-insert, through the seam the provider consults.
+    local real_is_typing = llm.is_typing
+    llm.is_typing = function()
+      return true
     end
 
     generator.generate(ctx({ "def totals(rows):", "    " }, 2), function() end)
 
-    vim.fn.mode = real_mode
+    llm.is_typing = real_is_typing
 
     expect.equal(record.bodies[1].options.num_predict, 24, "one line's worth of tokens, not a block's")
     local joined = table.concat(record.bodies[1].options.stop, "|")
