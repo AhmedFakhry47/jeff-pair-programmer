@@ -188,6 +188,8 @@ return {
       apply = "<leader>aa",
       -- ISS-028: scoped applies. Not bare motions (ISS-003).
       apply_current = "<leader>al",
+      -- ISS-033: the panel's own keymaps need a way in.
+      focus = "<leader>af",
       apply_all = "<leader>aA",
       next = "<leader>aj",
       prev = "<leader>ak",

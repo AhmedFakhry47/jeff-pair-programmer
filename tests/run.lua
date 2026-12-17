@@ -21,6 +21,7 @@ local exit_code = harness.run({
   "tests.rules_spec",
   "tests.graph_spec",
   "tests.apply_spec",
+  "tests.focus_spec",
   "tests.context_spec",
   "tests.prompt_spec",
   "tests.state_spec",

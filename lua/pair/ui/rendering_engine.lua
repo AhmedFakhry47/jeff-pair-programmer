@@ -109,6 +109,7 @@ function M.open()
   end
 
   -- enter = false: the user keeps the cursor in their code.
+  M.state.origin_win = vim.api.nvim_get_current_win()
   local win = vim.api.nvim_open_win(buf, false, geometry())
   vim.api.nvim_set_option_value("wrap", false, { win = win })
   vim.api.nvim_set_option_value("cursorline", true, { win = win })
@@ -407,12 +408,73 @@ function M.apply_panel_keymaps(buf)
   map(km.reject, function()
     agent().reject()
   end, "pair: reject suggestion")
+  -- Closing from inside the panel must hand the cursor back, or focus is
+  -- stranded in a float that no longer exists.
   map(km.close, function()
+    local inside = M.is_open() and vim.api.nvim_get_current_win() == M.state.win
     M.close()
+    if inside then
+      M.unfocus()
+    end
   end, "pair: close panel")
   map("<Esc>", function()
+    local inside = M.is_open() and vim.api.nvim_get_current_win() == M.state.win
+    if inside then
+      M.unfocus()
+      return
+    end
     M.close()
-  end, "pair: close panel")
+  end, "pair: leave the panel")
+end
+
+---Move the cursor into the panel (ISS-033).
+---
+---The panel's own keymaps - <CR>, x, j, k, q - were unreachable: it opens with
+---enter = false and nothing ever focused it afterwards, so the footer listed
+---four keys that could not be pressed.
+---@return boolean focused
+function M.focus()
+  if #M.state.suggestions == 0 then
+    vim.notify("pair.nvim: no suggestions to review", vim.log.levels.INFO)
+    return false
+  end
+
+  if not M.is_open() then
+    M.open()
+    M.render()
+  end
+
+  if not M.is_open() then
+    return false
+  end
+
+  -- Record the window we came from here as well as in open(): the panel may
+  -- have been opened from a different window than the one in use now.
+  M.state.origin_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_current_win(M.state.win)
+  return true
+end
+
+---Return the cursor to the window the user came from.
+---@return boolean restored
+function M.unfocus()
+  local origin = M.state.origin_win
+  if origin and vim.api.nvim_win_is_valid(origin) and origin ~= M.state.win then
+    vim.api.nvim_set_current_win(origin)
+    return true
+  end
+
+  -- The origin window is gone; fall back to any window showing the source
+  -- buffer rather than leaving the cursor stranded in a float.
+  if M.state.source_bufnr then
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.api.nvim_win_get_buf(win) == M.state.source_bufnr and win ~= M.state.win then
+        vim.api.nvim_set_current_win(win)
+        return true
+      end
+    end
+  end
+  return false
 end
 
 ---Tear everything down (plugin unload / VimLeavePre).

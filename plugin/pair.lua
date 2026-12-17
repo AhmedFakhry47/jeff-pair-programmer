@@ -16,6 +16,10 @@ command("PairAnalyze", function()
   vim.notify(string.format("pair.nvim: %d suggestion(s)", #suggestions), vim.log.levels.INFO)
 end, { desc = "Analyse the current buffer now" })
 
+command("PairFocus", function()
+  require("pair.ui.rendering_engine").focus()
+end, { desc = "Move the cursor into the suggestion panel" })
+
 command("PairApplyAll", function()
   local applied, skipped = require("pair.core.agent").apply_all()
   vim.notify(

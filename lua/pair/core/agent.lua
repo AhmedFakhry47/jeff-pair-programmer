@@ -711,6 +711,9 @@ function M.setup_keymaps()
   -- Act on suggestions from the code buffer, so accepting does not require
   -- jumping into the panel and back out again.
   map(km.apply, M.accept, "pair: apply the selected suggestion")
+  map(km.focus, function()
+    ui.focus()
+  end, "pair: focus the suggestion panel")
   map(km.apply_current, function()
     M.apply_current()
   end, "pair: apply the fix on this line")
