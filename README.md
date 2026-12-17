@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (272 assertions) + smoke + eval
+make check    # lint + format + test (314 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -127,21 +127,34 @@ Suggestions marked `*` carry a fix. There are two ways to apply one:
 
 - **Without leaving your code** (usually what you want while typing):
   `<leader>aj` / `<leader>ak` to select, `<leader>aa` to apply.
-- **From inside the panel:** `<leader>ap` to focus it, `j`/`k` to move, `<CR>`
-  to apply, `q` to return.
+- **From inside the panel:** `<leader>af` to focus it, `j`/`k` to move, `<CR>`
+  to apply, `q` to return the cursor to your code.
+- **Inline, where the cursor is:** model completions also render as ghost text
+  at the cursor. The accept key (default `<Tab>`) applies exactly what is
+  drawn.
 
 Either way it is a single undoable edit. Unmarked suggestions have no safe
 mechanical fix, so applying jumps to the line instead - the panel footer says
 which.
 
-> This is a panel, not inline ghost text. Completions do not appear greyed out
-> in your buffer; they are listed on the right and applied with a keypress.
+Model completions appear twice, deliberately: as ghost text at the cursor,
+where you can read them in context, and in the panel, where they sit alongside
+the rule findings. One suggestion, two surfaces.
+
+> **`<Tab>` is contested.** nvim-cmp, blink.cmp and others claim it. If it is
+> already mapped in insert mode the plugin leaves it alone, says so once, and
+> binds nothing — pick a free key with `ui.ghost.accept_key`. Neovim's own
+> built-in `<Tab>` mapping does not count as taken; the fallthrough re-sends
+> the key so the default still runs.
 
 ### Commands
 
 | Command | Description |
 |---------|-------------|
 | `:PairAnalyze` | Analyse the current buffer immediately |
+| `:PairApplyLine` | Apply the fix on the cursor line. Takes a range: `:42PairApplyLine`, `:10,20PairApplyLine`, `:'<,'>PairApplyLine` |
+| `:PairApplyAll` | Apply every rule fix in the buffer, as one undo step |
+| `:PairFocus` | Move the cursor into the suggestion panel |
 | `:PairToggle` | Toggle the suggestion panel |
 | `:PairExplain` | Print full detail for the selected suggestion |
 | `:PairPause` / `:PairResume` | Pause / resume suggestions for the session |
@@ -162,6 +175,10 @@ suggestion panel.
 | Scope | Key | Action |
 |-------|-----|--------|
 | global | `<leader>aa` | **Apply the selected suggestion, without leaving your code** |
+| global | `<leader>al` | Apply the fix on the cursor line |
+| global | `<leader>aA` | Apply every rule fix in the buffer, as one undo step |
+| global | `<leader>af` | Focus the panel |
+| insert | `<Tab>` | Accept the inline completion (configurable; see above) |
 | global | `<leader>aj` / `<leader>ak` | Select next / previous suggestion |
 | global | `<leader>ap` | Toggle panel |
 | global | `<leader>ax` | Explain selected suggestion |
@@ -230,6 +247,14 @@ require("pair").setup({
   -- Suggestion sources, in priority order.
   providers = { "rules" },         -- add "local_llm" to enable the model
 
+  ui = {
+    ghost = {
+      enabled = true,              -- draw completions at the cursor
+      accept_key = "<Tab>",        -- false to bind nothing
+      highlight = "Comment",
+    },
+  },
+
   local_llm = {
     enabled = false,               -- opt-in; nothing is sent until you set this
     endpoint = "http://localhost:11434",
@@ -239,6 +264,8 @@ require("pair").setup({
     keep_alive = "10m",           -- keep the model resident (cold load is ~16s)
     max_tokens = 24,              -- one line; ~20ms per extra token
     multiline = false,            -- write a whole block instead of one line
+    multiline_timeout_ms = 6000,  -- a block takes 1.8-2.3s; the warm deadline is too tight
+    multiline_while_typing = false, -- a block cannot be produced per keystroke
     include_graph = true,         -- name the file's functions in the prompt
     max_prompt_tokens = 1024,
     allow_remote = false,         -- refuse to send code off this machine
@@ -430,7 +457,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 272 assertions in a real Neovim (no external deps)
+make test         # 314 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)
