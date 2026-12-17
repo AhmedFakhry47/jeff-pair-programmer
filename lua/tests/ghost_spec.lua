@@ -1,0 +1,260 @@
+-- ISS-032: the completion must be visible where the cursor is.
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+local ghost = require("pair.ui.ghost")
+local agent = require("pair.core.agent")
+
+local function completion(lines, lnum, col)
+  return {
+    rule = "LLM",
+    provider = "local_llm",
+    category = "completion",
+    title = "Complete: " .. (lines[1] or ""),
+    severity = "hint",
+    confidence = 0.6,
+    lnum = lnum,
+    text = lines[1],
+    fix = {
+      kind = #lines > 1 and "insert_lines" or "insert",
+      start_lnum = lnum,
+      start_col = col,
+      end_lnum = lnum,
+      end_col = col,
+      replacement = lines,
+    },
+  }
+end
+
+local function with_buffer(lines, fn)
+  config.setup({
+    filetypes = { "python" },
+    auto_trigger = false,
+    local_llm = { enabled = true },
+    ui = { auto_open = false },
+  })
+  local bufnr = t.make_buffer(lines, "python")
+  vim.api.nvim_set_current_buf(bufnr)
+  local ok, err = pcall(fn, bufnr)
+  ghost.clear()
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end
+  config.reset()
+  if not ok then
+    error(err)
+  end
+end
+
+local function marks(bufnr)
+  return vim.api.nvim_buf_get_extmarks(bufnr, ghost._ns, 0, -1, { details = true })
+end
+
+describe("inline ghost text", function()
+  it("renders a single-line completion at the cursor", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      expect.truthy(ghost.show(bufnr, completion({ "return sum(rows)" }, 2, 4)))
+
+      local placed = marks(bufnr)
+      expect.equal(#placed, 1, "one extmark")
+      expect.equal(placed[1][2], 1, "on the cursor line, zero-indexed")
+      expect.equal(placed[1][4].virt_text[1][1], "return sum(rows)", "the proposal is what is drawn")
+      expect.truthy(ghost.visible())
+    end)
+  end)
+
+  it("renders the remaining lines of a block below", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "total = 0", "    for row in rows:", "        total += row" }, 2, 4))
+
+      local details = marks(bufnr)[1][4]
+      expect.equal(details.virt_text[1][1], "total = 0", "first line inline")
+      expect.equal(#details.virt_lines, 2, "the rest as virtual lines")
+      expect.equal(details.virt_lines[1][1][1], "    for row in rows:")
+    end)
+  end)
+
+  it("draws everything below when the completion starts on a new line", function()
+    with_buffer({ "def totals(rows):", "    rows = load(path)" }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 21 })
+      ghost.show(bufnr, completion({ "", "    return rows" }, 2, 21))
+
+      local details = marks(bufnr)[1][4]
+      expect.falsy(details.virt_text, "nothing to draw inline")
+      expect.equal(#details.virt_lines, 2, "both lines go below")
+    end)
+  end)
+
+  it("applies exactly what is displayed", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "return sum(rows)" }, 2, 4))
+
+      expect.truthy(ghost.accept())
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1], "    return sum(rows)")
+      expect.falsy(ghost.visible(), "the ghost is gone once it is real")
+    end)
+  end)
+
+  it("leaves the cursor after the inserted text", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "return sum(rows)" }, 2, 4))
+      ghost.accept()
+
+      local pos = vim.api.nvim_win_get_cursor(0)
+      local line = vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1]
+      expect.equal(pos[1], 2)
+      -- Normal mode clamps the column to the last character; insert mode is
+      -- where this actually runs and allows one past it. Assert "at the end"
+      -- rather than an exact column, which would encode the mode.
+      expect.truthy(pos[2] >= #line - 1, "cursor sits at the end of the inserted text")
+    end)
+  end)
+
+  it("accepting with nothing shown does nothing", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.falsy(ghost.accept())
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before)
+    end)
+  end)
+
+  it("clears on demand", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      ghost.show(bufnr, completion({ "x = 1" }, 2, 4))
+      expect.truthy(ghost.visible())
+      ghost.clear()
+      expect.falsy(ghost.visible())
+      expect.equal(#marks(bufnr), 0, "no extmark left behind")
+    end)
+  end)
+
+  it("draws nothing when the model is disabled", function()
+    config.setup({ filetypes = { "python" }, local_llm = { enabled = false }, auto_trigger = false })
+    local bufnr = t.make_buffer({ "def f():", "    " }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+
+    expect.falsy(ghost.enabled(), "rule findings have no inline text to show")
+    expect.falsy(ghost.show(bufnr, completion({ "x = 1" }, 2, 4)))
+
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("draws nothing when turned off", function()
+    config.setup({
+      filetypes = { "python" },
+      local_llm = { enabled = true },
+      ui = { ghost = { enabled = false } },
+      auto_trigger = false,
+    })
+    local bufnr = t.make_buffer({ "def f():", "    " }, "python")
+    vim.api.nvim_set_current_buf(bufnr)
+
+    expect.falsy(ghost.show(bufnr, completion({ "x = 1" }, 2, 4)))
+
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("refuses a suggestion with no fix", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      expect.falsy(ghost.show(bufnr, { category = "completion", lnum = 2 }), "nothing to draw")
+    end)
+  end)
+
+  it("refuses to anchor past the end of the buffer", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      expect.falsy(ghost.show(bufnr, completion({ "x = 1" }, 99, 0)), "that line does not exist")
+    end)
+  end)
+end)
+
+describe("the accept key", function()
+  it("treats a built-in mapping as available", function()
+    -- Neovim ships an insert-mode <Tab> (snippet jump) with a negative sid.
+    -- Treating that as "taken" meant the feature never bound on a clean
+    -- install - and the fallthrough re-sends the key, so the default still
+    -- runs underneath.
+    expect.falsy(agent.key_is_taken({ lhs = "<Tab>", sid = -8, desc = "vim.snippet.jump" }))
+    expect.falsy(agent.key_is_taken(nil), "nothing mapped")
+    expect.falsy(agent.key_is_taken({}), "no lhs is nothing mapped")
+  end)
+
+  it("treats a user or plugin mapping as taken", function()
+    expect.truthy(agent.key_is_taken({ lhs = "<Tab>", sid = 12, desc = "cmp" }))
+    expect.truthy(agent.key_is_taken({ lhs = "<Tab>", sid = 0 }), "sid 0 is a real script")
+  end)
+
+  it("binds our mapping when the key is free", function()
+    config.setup({
+      filetypes = { "python" },
+      local_llm = { enabled = true },
+      ui = { ghost = { accept_key = "<C-j>" } },
+      auto_trigger = false,
+    })
+    pcall(vim.keymap.del, "i", "<C-j>")
+    agent.setup_keymaps()
+
+    local after = vim.fn.maparg("<C-j>", "i", false, true)
+    expect.matches(after.desc or "", "pair", "ours is bound")
+
+    pcall(vim.keymap.del, "i", "<C-j>")
+    config.reset()
+  end)
+
+  it("leaves another plugin's mapping alone", function()
+    vim.keymap.set("i", "<C-q>", function() end, { desc = "someone else" })
+
+    config.setup({
+      filetypes = { "python" },
+      local_llm = { enabled = true },
+      ui = { ghost = { accept_key = "<C-q>" } },
+      auto_trigger = false,
+    })
+    agent._ghost_key_warned = false
+    agent.setup_keymaps()
+
+    local after = vim.fn.maparg("<C-q>", "i", false, true)
+    expect.equal(after.desc, "someone else", "not stolen")
+
+    vim.keymap.del("i", "<C-q>")
+    config.reset()
+  end)
+
+  it("binds nothing when the key is false", function()
+    config.setup({
+      filetypes = { "python" },
+      local_llm = { enabled = true },
+      ui = { ghost = { accept_key = false } },
+      auto_trigger = false,
+    })
+    agent.setup_keymaps()
+
+    local after = vim.fn.maparg("<Tab>", "i", false, true)
+    expect.falsy((after.desc or ""):match("pair"), "opted out")
+
+    config.reset()
+  end)
+end)
+
+describe("ghost and the panel agree", function()
+  it("shows the same text the panel lists", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      local suggestion = completion({ "return sum(rows)" }, 2, 4)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, suggestion)
+
+      local drawn = marks(bufnr)[1][4].virt_text[1][1]
+      expect.equal(drawn, suggestion.fix.replacement[1], "one source of truth")
+
+      -- And applying through the agent gives the same result as ghost.accept.
+      agent.apply_fix(bufnr, suggestion.fix)
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1], "    " .. drawn)
+    end)
+  end)
+end)

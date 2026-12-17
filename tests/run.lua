@@ -23,6 +23,7 @@ local exit_code = harness.run({
   "tests.apply_spec",
   "tests.focus_spec",
   "tests.live_spec",
+  "tests.ghost_spec",
   "tests.context_spec",
   "tests.prompt_spec",
   "tests.state_spec",

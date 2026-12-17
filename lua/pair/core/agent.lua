@@ -6,6 +6,7 @@ local context_builder = require("pair.core.context_builder")
 local generator = require("pair.core.recommendation_generator")
 local state = require("pair.core.state_manager")
 local ui = require("pair.ui.rendering_engine")
+local ghost = require("pair.ui.ghost")
 local Debouncer = require("pair.debounce")
 local feedback = require("pair.core.feedback")
 local ranker = require("pair.core.ranker")
@@ -119,6 +120,17 @@ local function apply_result(bufnr, suggestions)
   state.set_suggestions(bufnr, suggestions)
   publish_diagnostics(bufnr, suggestions)
   ui.show_recommendations(suggestions, bufnr)
+
+  -- Draw the completion where the cursor is. The panel still lists it; this is
+  -- a second surface onto the same suggestion, not a second suggestion.
+  ghost.clear()
+  for _, suggestion in ipairs(suggestions) do
+    if suggestion.category == "completion" and suggestion.fix then
+      ghost.show(bufnr, suggestion)
+      break
+    end
+  end
+
   M._shown_at[bufnr] = vim.uv.hrtime() / 1e6
 end
 
@@ -676,7 +688,14 @@ function M.register_hooks()
     M.schedule_analysis(event.buf)
   end)
 
+  -- A ghost describes one cursor position. Any move away from it, or any edit
+  -- that is not the one it proposed, makes it a lie.
+  on({ "CursorMoved", "InsertLeave", "BufLeave" }, function()
+    ghost.clear()
+  end)
+
   on({ "BufDelete", "BufWipeout" }, function(event)
+    require("pair.core.completion_cache").forget(event.buf)
     M.detach(event.buf)
   end)
 
@@ -690,6 +709,22 @@ function M.register_hooks()
       ui.open()
     end
   end)
+end
+
+---Is this insert-mode mapping someone else's to keep?
+---
+---Neovim ships its own insert-mode <Tab> (snippet jump), so "is anything
+---mapped?" is always true and refusing on that basis means the feature never
+---binds on a clean install. Built-in mappings carry a negative sid, and our
+---fallthrough re-sends the key so the default still runs underneath. A mapping
+---from a user or another plugin is a different matter.
+---@param existing table|nil result of maparg(key, "i", false, true)
+---@return boolean
+function M.key_is_taken(existing)
+  if type(existing) ~= "table" or existing.lhs == nil then
+    return false
+  end
+  return (existing.sid or 0) >= 0
 end
 
 ---Global keymaps. Only `<leader>`-prefixed entries, never bare motions.
@@ -711,6 +746,40 @@ function M.setup_keymaps()
   -- Act on suggestions from the code buffer, so accepting does not require
   -- jumping into the panel and back out again.
   map(km.apply, M.accept, "pair: apply the selected suggestion")
+  -- Insert-mode accept for the inline preview. Falls through to whatever the
+  -- key normally does when no ghost is showing, so it does not become a dead
+  -- key the rest of the time.
+  local ghost_cfg = (config.get().ui or {}).ghost or {}
+  local accept_key = ghost_cfg.accept_key
+  if accept_key and accept_key ~= false and ghost_cfg.enabled ~= false then
+    local existing = vim.fn.maparg(accept_key, "i", false, true)
+    if M.key_is_taken(existing) then
+      -- Once per session: setup_keymaps runs on every setup(), and a warning
+      -- repeated on every reconfiguration is noise people learn to ignore.
+      if not M._ghost_key_warned then
+        M._ghost_key_warned = true
+        vim.schedule(function()
+          vim.notify(
+            string.format(
+              "pair.nvim: %s is already mapped in insert mode; leaving it alone. "
+                .. "Set ui.ghost.accept_key to another key, or false.",
+              accept_key
+            ),
+            vim.log.levels.WARN
+          )
+        end)
+      end
+    else
+      vim.keymap.set("i", accept_key, function()
+        if ghost.visible() then
+          ghost.accept()
+          return ""
+        end
+        return vim.api.nvim_replace_termcodes(accept_key, true, true, true)
+      end, { expr = true, silent = true, desc = "pair: accept the inline completion" })
+    end
+  end
+
   map(km.focus, function()
     ui.focus()
   end, "pair: focus the suggestion panel")

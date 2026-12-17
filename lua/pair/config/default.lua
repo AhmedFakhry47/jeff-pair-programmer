@@ -166,6 +166,15 @@ return {
     -- nicer separators, but a font without them renders "?" instead - which is
     -- worse than a plain hyphen. Set "unicode" if you run a Nerd Font.
     glyphs = "ascii",
+    -- ISS-032: show the completion where the cursor is, not only in the panel.
+    ghost = {
+      enabled = true,
+      -- <Tab> is contested - nvim-cmp, blink.cmp and friends all want it. An
+      -- existing mapping is reported rather than silently replaced; set this
+      -- to another key, or false to opt out of the keymap entirely.
+      accept_key = "<Tab>",
+      highlight = "Comment",
+    },
     -- How many lines of a multi-line completion to preview in the panel.
     -- Without this you cannot see what applying would insert.
     preview_lines = 10,
