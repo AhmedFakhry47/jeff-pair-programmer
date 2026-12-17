@@ -73,6 +73,30 @@ describe("apply_current", function()
     end)
   end)
 
+  it("acts on the cursor line, not on the panel selection", function()
+    -- These coincide whenever the selection has defaulted to the fix you are
+    -- sitting on, which is the common case - so the two keys look identical
+    -- until they are deliberately pulled apart.
+    with_suggestions({
+      "if (a == 1) {",
+      "  const b = 2;",
+      "}",
+      "if (c == 3) {}",
+    }, function(bufnr)
+      return { eq_fix(bufnr, 1, 6), eq_fix(bufnr, 4, 6) }
+    end, function(bufnr)
+      -- Panel is on the FIRST entry; cursor is on the line of the second.
+      ui.state.cursor = 1
+      vim.api.nvim_win_set_cursor(0, { 4, 0 })
+
+      agent.apply_current(bufnr)
+
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[4], "if (c === 3) {}", "the cursor line was fixed")
+      expect.equal(lines[1], "if (a == 1) {", "the selected entry was NOT applied")
+    end)
+  end)
+
   it("reports and changes nothing when the cursor line has no fix", function()
     with_suggestions({ "if (a == 1) {", "  const b = 2;", "}" }, function(bufnr)
       return { eq_fix(bufnr, 1, 6) }
