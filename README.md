@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (330 assertions) + smoke + eval
+make check    # lint + format + test (337 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -140,7 +140,9 @@ Whole thing or one line, on both surfaces:
 | inline, in insert mode | `<Tab>` | `<C-l>` |
 
 A suggestion that is right for three lines and wrong after that is still worth
-having; taking a line re-draws the rest so you can keep going or stop.
+having. `<M-Down>` walks the highlight down the proposal and `<C-l>` takes
+everything down to it — the lines are sequential code, so taking line three
+means taking one through three. The remainder stays on offer.
 
 Either way it is a single undoable edit. Unmarked suggestions have no safe
 mechanical fix, so applying jumps to the line instead - the panel footer says
@@ -204,7 +206,8 @@ suggestion panel.
 | global | `<leader>aA` | Apply every rule fix in the buffer, as one undo step |
 | global | `<leader>af` | Focus the panel |
 | insert | `<Tab>` | Accept the whole inline completion (configurable) |
-| insert | `<C-l>` | Accept **one line** of it, keep the rest showing |
+| insert | `<C-l>` | Accept down to the highlighted line (one line by default) |
+| insert | `<M-Down>` / `<M-Up>` | Walk the highlight through the proposed block |
 | global | `<leader>aj` / `<leader>ak` | Select next / previous suggestion |
 | global | `<leader>ap` | Toggle panel |
 | global | `<leader>ax` | Explain selected suggestion |
@@ -279,7 +282,9 @@ require("pair").setup({
     ghost = {
       enabled = true,              -- draw completions at the cursor
       accept_key = "<Tab>",        -- whole block; false to bind nothing
-      accept_line_key = "<C-l>",   -- one line at a time
+      accept_line_key = "<C-l>",   -- down to the highlighted line
+      next_line_key = "<M-Down>",  -- walk the highlight through the block
+      prev_line_key = "<M-Up>",
       highlight = "Comment",
     },
   },
@@ -486,7 +491,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 330 assertions in a real Neovim (no external deps)
+make test         # 337 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)

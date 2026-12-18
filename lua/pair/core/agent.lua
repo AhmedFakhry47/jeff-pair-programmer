@@ -437,13 +437,35 @@ end
 ---@return table|nil remainder nil when the whole thing was applied
 ---@return string|nil err
 function M.apply_first_line(bufnr, suggestion)
+  return M.apply_lines(bufnr, suggestion, 1)
+end
+
+---Apply the first `count` CONTENT lines of a suggestion (ISS-037).
+---
+---Counted in content lines, not array entries: a leading blank is a
+---positioning instruction ("start on the next line"), so it travels with the
+---first real line rather than counting as one.
+---
+---Taking line 5 means taking 1 through 5. The lines are sequential code; line
+---5 without its predecessors is not a thing anyone can insert.
+---@param bufnr integer
+---@param suggestion table
+---@param count integer how many content lines to take
+---@return table|nil remainder
+---@return string|nil err
+function M.apply_lines(bufnr, suggestion, count)
   local lines = vim.deepcopy(suggestion.fix.replacement or {})
 
-  -- A leading blank is a positioning instruction - "start on the next line" -
-  -- not a line anyone means to accept, so it travels with the first real one.
-  local take = 1
-  if (lines[1] or ""):gsub("%s+$", "") == "" and #lines > 1 then
-    take = 2
+  local take = 0
+  local content = 0
+  for index, line in ipairs(lines) do
+    take = index
+    if line:gsub("%s+$", "") ~= "" then
+      content = content + 1
+      if content >= math.max(1, count or 1) then
+        break
+      end
+    end
   end
 
   if #lines <= take then
@@ -557,8 +579,15 @@ function M.apply_current(bufnr)
   end
 
   -- One line, not the whole block: <leader>al is "take this much", while
-  -- <leader>aa is "take all of it".
-  local remainder, err = M.apply_first_line(bufnr, chosen.suggestion)
+  -- <leader>aa is "take all of it". When the ghost is showing this same
+  -- suggestion, honour however far the highlight has been walked down it.
+  local ghost_ui = require("pair.ui.ghost")
+  local count = 1
+  if ghost_ui.visible() and ghost_ui.state.suggestion == chosen.suggestion then
+    count = ghost_ui.selected_count()
+  end
+
+  local remainder, err = M.apply_lines(bufnr, chosen.suggestion, count)
   if err then
     vim.notify("pair.nvim: could not apply: " .. tostring(err), vim.log.levels.ERROR)
     return false
@@ -569,11 +598,9 @@ function M.apply_current(bufnr)
     pcall(state.accept_suggestion, bufnr, chosen.suggestion)
     ui.remove(chosen.index)
     M.schedule_analysis(bufnr)
-  else
-    local ghost_ui = require("pair.ui.ghost")
-    if ghost_ui.visible() or ghost_ui.enabled() then
-      ghost_ui.show(bufnr, remainder)
-    end
+  elseif ghost_ui.visible() or ghost_ui.enabled() then
+    -- Re-offer what is left where the cursor now is.
+    ghost_ui.show(bufnr, remainder)
   end
   return true
 end
@@ -869,6 +896,20 @@ function M.setup_keymaps()
     local bindings = {
       { key = ghost_cfg.accept_key, fn = ghost.accept, desc = "pair: accept the inline completion" },
       { key = ghost_cfg.accept_line_key, fn = ghost.accept_line, desc = "pair: accept one line of the completion" },
+      {
+        key = ghost_cfg.next_line_key,
+        fn = function()
+          ghost.select(1)
+        end,
+        desc = "pair: extend the completion selection by a line",
+      },
+      {
+        key = ghost_cfg.prev_line_key,
+        fn = function()
+          ghost.select(-1)
+        end,
+        desc = "pair: shrink the completion selection by a line",
+      },
     }
 
     for _, binding in ipairs(bindings) do

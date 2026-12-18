@@ -182,6 +182,12 @@ return {
       -- ISS-035: take one line at a time. A 3B model is often right for the
       -- first lines and wrong after; all-or-nothing wastes the good part.
       accept_line_key = "<C-l>",
+      -- ISS-037: walk the proposed block and take everything down to the
+      -- highlighted line. Alt-arrows because plain arrows are how you move
+      -- the cursor, and stealing those in insert mode would be hostile.
+      next_line_key = "<M-Down>",
+      prev_line_key = "<M-Up>",
+      selected_highlight = "CursorLine",
       highlight = "Comment",
     },
     -- How many lines of a multi-line completion to preview in the panel.

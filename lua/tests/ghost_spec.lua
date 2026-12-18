@@ -288,6 +288,104 @@ describe("accepting one line at a time", function()
   end)
 end)
 
+describe("walking the proposed block", function()
+  local agent_mod = require("pair.core.agent")
+
+  it("starts with the first line highlighted", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4))
+      expect.equal(ghost.selected_count(), 1, "take one line unless told otherwise")
+    end)
+  end)
+
+  it("moves the highlight down and back up", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4))
+
+      expect.truthy(ghost.select(1))
+      expect.equal(ghost.selected_count(), 2)
+      expect.truthy(ghost.select(1))
+      expect.equal(ghost.selected_count(), 3)
+
+      expect.truthy(ghost.select(-1))
+      expect.equal(ghost.selected_count(), 2)
+    end)
+  end)
+
+  it("stops at both ends instead of wrapping", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2" }, 2, 4))
+
+      expect.falsy(ghost.select(-1), "already at the top")
+      ghost.select(1)
+      expect.falsy(ghost.select(1), "already at the bottom")
+      expect.equal(ghost.selected_count(), 2)
+    end)
+  end)
+
+  it("takes everything down to the highlighted line", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4))
+
+      ghost.select(1) -- highlight line 2
+      expect.truthy(ghost.accept_selected())
+
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[2], "    a = 1", "line 1 came too - it has to")
+      expect.equal(lines[3], "    b = 2", "down to the highlight")
+      expect.equal(#lines, 3, "and no further")
+      expect.truthy(ghost.visible(), "the third line is still on offer")
+    end)
+  end)
+
+  it("resets the highlight for the remainder", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4))
+      ghost.select(1)
+      ghost.accept_selected()
+
+      expect.equal(ghost.selected_count(), 1, "a fresh block starts at its first line")
+    end)
+  end)
+
+  it("marks the taken lines with a different highlight", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4))
+      ghost.select(1)
+
+      local details = marks(bufnr)[1][4]
+      expect.equal(details.virt_lines[1][1][2], "CursorLine", "second line is within the selection")
+      expect.equal(details.virt_lines[2][1][2], "Comment", "third is not")
+      -- The text itself must not change: the preview is what gets inserted.
+      expect.equal(details.virt_lines[1][1][1], "    b = 2")
+    end)
+  end)
+
+  it("<leader>al honours the highlight", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      local suggestion = completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4)
+      suggestion.changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
+      require("pair.core.state_manager").set_suggestions(bufnr, { suggestion })
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, suggestion)
+      ghost.select(1)
+
+      agent_mod.apply_current(bufnr)
+
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[2], "    a = 1")
+      expect.equal(lines[3], "    b = 2", "two lines, because two were highlighted")
+      expect.equal(#lines, 3)
+    end)
+  end)
+end)
+
 describe("the accept key", function()
   it("treats a built-in mapping as available", function()
     -- Neovim ships an insert-mode <Tab> (snippet jump) with a negative sid.

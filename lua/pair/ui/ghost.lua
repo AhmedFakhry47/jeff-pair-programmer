@@ -18,7 +18,8 @@ M._ns = vim.api.nvim_create_namespace("pair_ghost")
 ---@field bufnr integer|nil
 ---@field suggestion table|nil
 ---@field lnum integer|nil 1-indexed line the ghost is anchored to
-M.state = { bufnr = nil, suggestion = nil, lnum = nil }
+---@field selected integer 1-based index into the CONTENT lines being previewed
+M.state = { bufnr = nil, suggestion = nil, lnum = nil, selected = 1 }
 
 ---@return boolean
 function M.enabled()
@@ -48,6 +49,7 @@ function M.clear()
   M.state.bufnr = nil
   M.state.suggestion = nil
   M.state.lnum = nil
+  M.state.selected = 1
 end
 
 ---Render a completion at the cursor.
@@ -71,10 +73,29 @@ function M.show(bufnr, suggestion)
     return false
   end
 
+  -- Re-rendering the SAME suggestion keeps the highlight where the user put
+  -- it; a different suggestion starts again at its first line. clear() resets
+  -- the selection, so this has to be captured before it runs.
+  local same_suggestion = M.state.suggestion == suggestion
+  local previous_selection = M.state.selected or 1
+
   M.clear()
+  M.state.selected = same_suggestion and previous_selection or 1
 
   local cfg = (config.get().ui or {}).ghost or {}
   local hl = cfg.highlight or "Comment"
+  local selected_hl = cfg.selected_highlight or "CursorLine"
+
+  -- Which content line is highlighted. Everything above it comes with it when
+  -- accepted, so the highlight marks "take down to here".
+  local content_total = 0
+  for _, line in ipairs(lines) do
+    if line:gsub("%s+$", "") ~= "" then
+      content_total = content_total + 1
+    end
+  end
+  M.state.selected = math.max(1, math.min(M.state.selected or 1, math.max(1, content_total)))
+  local selected = M.state.selected
 
   -- A leading blank means "start on the next line". It is a positioning
   -- instruction, not content: drawing it adds an empty row to the preview that
@@ -89,13 +110,29 @@ function M.show(bufnr, suggestion)
     end
   end
 
+  -- Count content lines as we go, so the highlight tracks the same unit the
+  -- accept uses.
+  local seen = 0
+  if inline then
+    seen = 1
+  end
+
   local virt_lines = {}
   for index = rest_from, #lines do
-    table.insert(virt_lines, { { lines[index], hl } })
+    local line = lines[index]
+    local is_content = line:gsub("%s+$", "") ~= ""
+    if is_content then
+      seen = seen + 1
+    end
+    -- Highlight only. A marker prefix would make the preview differ from the
+    -- text that gets inserted, which is the property that makes the preview
+    -- trustworthy.
+    local within = is_content and seen <= selected
+    table.insert(virt_lines, { { line, within and selected_hl or hl } })
   end
 
   local ok = pcall(vim.api.nvim_buf_set_extmark, bufnr, M._ns, lnum - 1, suggestion.fix.start_col or 0, {
-    virt_text = inline and { { inline, hl } } or nil,
+    virt_text = inline and { { inline, (selected >= 1) and selected_hl or hl } } or nil,
     virt_text_pos = inline and "inline" or nil,
     virt_lines = #virt_lines > 0 and virt_lines or nil,
     hl_mode = "combine",
@@ -109,6 +146,67 @@ function M.show(bufnr, suggestion)
   M.state.bufnr = bufnr
   M.state.suggestion = suggestion
   M.state.lnum = lnum
+  return true
+end
+
+---Move the highlight through the proposed block (ISS-037).
+---
+---Taking "the line I am looking at" means taking everything down to it: the
+---lines are sequential code and line five without lines one to four is not
+---something that can be inserted.
+---@param delta integer
+---@return boolean moved
+function M.select(delta)
+  if not M.visible() then
+    return false
+  end
+
+  local lines = M.state.suggestion.fix.replacement or {}
+  local content_total = 0
+  for _, line in ipairs(lines) do
+    if line:gsub("%s+$", "") ~= "" then
+      content_total = content_total + 1
+    end
+  end
+
+  local target = math.max(1, math.min((M.state.selected or 1) + delta, content_total))
+  if target == M.state.selected then
+    return false
+  end
+
+  M.state.selected = target
+  M.show(M.state.bufnr, M.state.suggestion)
+  return true
+end
+
+---How many content lines are currently highlighted for acceptance.
+---@return integer
+function M.selected_count()
+  return M.state.selected or 1
+end
+
+---Apply everything down to the highlighted line (ISS-037).
+---@return boolean applied
+function M.accept_selected()
+  if not M.visible() then
+    return false
+  end
+
+  local bufnr = M.state.bufnr
+  local suggestion = M.state.suggestion
+  local count = M.state.selected or 1
+  M.clear()
+
+  local remainder, err = require("pair.core.agent").apply_lines(bufnr, suggestion, count)
+  if err then
+    vim.notify("pair.nvim: could not apply: " .. tostring(err), vim.log.levels.WARN)
+    return false
+  end
+
+  if remainder then
+    M.state.selected = 1
+    M.show(bufnr, remainder)
+  end
   return true
 end
 
