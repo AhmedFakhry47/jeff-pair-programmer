@@ -16,6 +16,10 @@ M.state = {
   source_bufnr = nil,
   suggestions = {},
   cursor = 1,
+  -- ISS-036: the second pane. nil in the single-pane layout.
+  quality_buf = nil,
+  quality_win = nil,
+  quality_suggestions = {},
 }
 
 local NS = vim.api.nvim_create_namespace("pair_panel")
@@ -76,49 +80,137 @@ end
 
 ---Resolve geometry as integers. `nvim_open_win` rejects floats.
 ---@return table
-local function geometry()
+---Geometry for one pane (ISS-036).
+---
+---Both panes come from here so they cannot drift apart on resize. In the
+---two-pane layout the suggestion pane sits on top, short, because it holds one
+---completion; the quality pane takes the rest, because a file can deserve any
+---number of findings.
+---@param pane string "suggestions" | "quality" | "single"
+---@return table
+local function geometry(pane)
   local ui = config.get().ui
   local total_cols = vim.o.columns
   local width = ui.width <= 1 and math.floor(total_cols * ui.width) or math.floor(ui.width)
   width = math.max(20, math.min(width, total_cols - 2))
 
-  local height = math.max(3, math.min(math.floor(ui.height), vim.o.lines - 4))
+  local available = math.max(6, vim.o.lines - 4)
+  local height = math.max(3, math.min(math.floor(ui.height), available))
   local col = ui.position == "left" and 0 or (total_cols - width)
+
+  local row, title = 1, " pair "
+
+  if pane == "suggestions" or pane == "quality" then
+    -- Borders cost a row each, so the split accounts for two of them.
+    local suggestion_height = math.max(3, math.min(ui.suggestion_height or 8, math.floor(available / 2)))
+    if pane == "suggestions" then
+      height = suggestion_height
+      title = " suggestions "
+    else
+      row = 1 + suggestion_height + 2
+      height = math.max(3, available - suggestion_height - 3)
+      title = " code quality "
+    end
+  end
 
   return {
     relative = "editor",
-    row = 1,
+    row = row,
     col = math.max(0, col),
     width = width,
     height = height,
     style = "minimal",
     border = ui.border,
-    title = " pair ",
+    title = title,
     title_pos = "center",
     zindex = 50,
   }
 end
 
+---@return boolean
+local function two_pane()
+  return (config.get().ui.layout or "single") == "split"
+end
+
+---Split suggestions by what they are, not by how confident they are.
+---@param suggestions table[]
+---@return table[] completions
+---@return table[] findings
+local function partition(suggestions)
+  local completions, findings = {}, {}
+  for _, s in ipairs(suggestions or {}) do
+    if s.category == "completion" then
+      table.insert(completions, s)
+    else
+      table.insert(findings, s)
+    end
+  end
+  return completions, findings
+end
+
+---The quality pane's buffer, created on demand.
+---@return integer
+local function ensure_quality_buffer()
+  if M.state.quality_buf and vim.api.nvim_buf_is_valid(M.state.quality_buf) then
+    return M.state.quality_buf
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_option_value("bufhidden", "hide", { buf = buf })
+  vim.api.nvim_set_option_value("filetype", "pair", { buf = buf })
+  vim.api.nvim_buf_set_name(buf, "pair://quality")
+  M.state.quality_buf = buf
+  return buf
+end
+
+---@return boolean
+function M.quality_is_open()
+  return M.state.quality_win ~= nil and vim.api.nvim_win_is_valid(M.state.quality_win)
+end
+
 ---Open the panel without stealing focus.
 function M.open()
   local buf = ensure_buffer()
+  local pane = two_pane() and "suggestions" or "single"
 
   if M.is_open() then
-    vim.api.nvim_win_set_config(M.state.win, geometry())
-    return M.state.win
+    vim.api.nvim_win_set_config(M.state.win, geometry(pane))
+  else
+    -- enter = false: the user keeps the cursor in their code.
+    M.state.origin_win = vim.api.nvim_get_current_win()
+    local win = vim.api.nvim_open_win(buf, false, geometry(pane))
+    vim.api.nvim_set_option_value("wrap", false, { win = win })
+    vim.api.nvim_set_option_value("cursorline", true, { win = win })
+    vim.api.nvim_set_option_value("winblend", config.get().ui.winblend or 0, { win = win })
+    M.state.win = win
   end
 
-  -- enter = false: the user keeps the cursor in their code.
-  M.state.origin_win = vim.api.nvim_get_current_win()
-  local win = vim.api.nvim_open_win(buf, false, geometry())
-  vim.api.nvim_set_option_value("wrap", false, { win = win })
-  vim.api.nvim_set_option_value("cursorline", true, { win = win })
-  vim.api.nvim_set_option_value("winblend", config.get().ui.winblend or 0, { win = win })
-  M.state.win = win
-  return win
+  if two_pane() then
+    local qbuf = ensure_quality_buffer()
+    if M.quality_is_open() then
+      vim.api.nvim_win_set_config(M.state.quality_win, geometry("quality"))
+    else
+      local qwin = vim.api.nvim_open_win(qbuf, false, geometry("quality"))
+      vim.api.nvim_set_option_value("wrap", false, { win = qwin })
+      vim.api.nvim_set_option_value("cursorline", false, { win = qwin })
+      vim.api.nvim_set_option_value("winblend", config.get().ui.winblend or 0, { win = qwin })
+      M.state.quality_win = qwin
+      M.apply_panel_keymaps(qbuf)
+    end
+  elseif M.quality_is_open() then
+    -- Switched back to one pane: the second must not be orphaned on screen.
+    pcall(vim.api.nvim_win_close, M.state.quality_win, true)
+    M.state.quality_win = nil
+  end
+
+  return M.state.win
 end
 
 function M.close()
+  if M.quality_is_open() then
+    pcall(vim.api.nvim_win_close, M.state.quality_win, true)
+  end
+  M.state.quality_win = nil
+
   if M.is_open() then
     pcall(vim.api.nvim_win_close, M.state.win, true)
   end
@@ -272,17 +364,18 @@ local function build_lines(suggestions, width)
 end
 
 ---Redraw the panel contents from `M.state.suggestions`.
-function M.render()
-  local buf = ensure_buffer()
-
-  -- Usable text width inside the border. Fall back to the configured geometry
-  -- when the window is not open yet (render can precede open).
-  local width = geometry().width
-  if M.is_open() then
-    width = vim.api.nvim_win_get_width(M.state.win)
+---Paint one pane.
+---@param buf integer
+---@param win integer|nil
+---@param suggestions table[]
+---@param pane string
+local function paint(buf, win, suggestions, pane)
+  local width = geometry(pane).width
+  if win and vim.api.nvim_win_is_valid(win) then
+    width = vim.api.nvim_win_get_width(win)
   end
 
-  local lines, highlights = build_lines(M.state.suggestions, width)
+  local lines, highlights = build_lines(suggestions, width)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -299,12 +392,33 @@ function M.render()
   end
 end
 
+function M.render()
+  if two_pane() then
+    paint(ensure_buffer(), M.state.win, M.state.suggestions, "suggestions")
+    paint(ensure_quality_buffer(), M.state.quality_win, M.state.quality_suggestions, "quality")
+    return
+  end
+
+  paint(ensure_buffer(), M.state.win, M.state.suggestions, "single")
+end
+
 ---Show a suggestion list for a source buffer.
 ---@param suggestions table[]
 ---@param source_bufnr integer|nil
 function M.show_recommendations(suggestions, source_bufnr)
   local previous = M.state.suggestions or {}
-  M.state.suggestions = suggestions or {}
+
+  -- Two panes means two lists. The selection, and therefore the apply keys,
+  -- follow the suggestion pane; the quality pane is a report.
+  if two_pane() then
+    local completions, findings = partition(suggestions)
+    M.state.suggestions = completions
+    M.state.quality_suggestions = findings
+  else
+    M.state.suggestions = suggestions or {}
+    M.state.quality_suggestions = {}
+  end
+
   M.state.source_bufnr = source_bufnr
   M.state.cursor = math.min(M.state.cursor, math.max(1, #M.state.suggestions))
 
@@ -483,8 +597,13 @@ function M.dispose()
   if M.state.buf and vim.api.nvim_buf_is_valid(M.state.buf) then
     pcall(vim.api.nvim_buf_delete, M.state.buf, { force = true })
   end
+  if M.state.quality_buf and vim.api.nvim_buf_is_valid(M.state.quality_buf) then
+    pcall(vim.api.nvim_buf_delete, M.state.quality_buf, { force = true })
+  end
   M.state.buf = nil
+  M.state.quality_buf = nil
   M.state.suggestions = {}
+  M.state.quality_suggestions = {}
   M.state.cursor = 1
 end
 

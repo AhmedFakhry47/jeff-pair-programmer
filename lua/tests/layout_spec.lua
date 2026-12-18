@@ -1,0 +1,184 @@
+-- ISS-036: completions and code-quality findings belong in different panes.
+local t = require("tests.harness")
+local describe, it, expect = t.describe, t.it, t.expect
+
+local config = require("pair.config")
+local ui = require("pair.ui.rendering_engine")
+
+local function completion(lnum)
+  return {
+    rule = "LLM",
+    provider = "local_llm",
+    category = "completion",
+    title = "Complete 3 lines: total = 0",
+    severity = "hint",
+    confidence = 0.6,
+    lnum = lnum or 2,
+    fix = {
+      kind = "insert",
+      start_lnum = lnum or 2,
+      start_col = 0,
+      end_lnum = lnum or 2,
+      end_col = 0,
+      replacement = { "total = 0" },
+    },
+  }
+end
+
+local function finding(rule, lnum, title)
+  return {
+    rule = rule,
+    provider = "rules",
+    category = "performance",
+    title = title or "Nested loop - quadratic cost",
+    severity = "warning",
+    confidence = 0.6,
+    lnum = lnum,
+  }
+end
+
+local function with_layout(layout, fn)
+  config.setup({ filetypes = { "lua" }, auto_trigger = false, ui = { layout = layout, auto_open = false } })
+  local bufnr = t.make_buffer({ "local a = 1", "local b = 2" }, "lua")
+  vim.api.nvim_set_current_buf(bufnr)
+  ui.state.suggestions = {}
+  ui.state.quality_suggestions = {}
+  local ok, err = pcall(fn, bufnr)
+  ui.close()
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end
+  config.reset()
+  if not ok then
+    error(err)
+  end
+end
+
+local function text(buf)
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+end
+
+describe("split layout", function()
+  it("puts completions and findings in different panes", function()
+    with_layout("split", function(bufnr)
+      ui.show_recommendations({ finding("R013", 5), completion(2), finding("R011", 7, "7 parameters") }, bufnr)
+      ui.open()
+      ui.render()
+
+      local suggestions = text(ui.state.buf)
+      local quality = text(ui.state.quality_buf)
+
+      expect.matches(suggestions, "Complete 3 lines", "the completion is in the top pane")
+      expect.falsy(suggestions:match("Nested loop"), "findings are not")
+
+      expect.matches(quality, "Nested loop", "findings are in the quality pane")
+      expect.matches(quality, "7 parameters")
+      expect.falsy(quality:match("Complete 3 lines"), "the completion is not")
+    end)
+  end)
+
+  it("opens both panes without overlapping", function()
+    with_layout("split", function(bufnr)
+      ui.show_recommendations({ completion(2), finding("R013", 5) }, bufnr)
+      ui.open()
+
+      expect.truthy(ui.is_open(), "suggestion pane")
+      expect.truthy(ui.quality_is_open(), "quality pane")
+
+      local top = vim.api.nvim_win_get_config(ui.state.win)
+      local bottom = vim.api.nvim_win_get_config(ui.state.quality_win)
+
+      expect.equal(top.col, bottom.col, "same edge")
+      expect.equal(top.width, bottom.width, "same width")
+      expect.truthy(bottom.row > top.row + top.height, "the quality pane starts below the suggestion pane")
+    end)
+  end)
+
+  it("keeps the panes aligned after a resize", function()
+    with_layout("split", function(bufnr)
+      ui.show_recommendations({ completion(2), finding("R013", 5) }, bufnr)
+      ui.open()
+
+      local columns = vim.o.columns
+      vim.o.columns = math.max(80, columns - 20)
+      ui.open() -- what VimResized triggers
+
+      local top = vim.api.nvim_win_get_config(ui.state.win)
+      local bottom = vim.api.nvim_win_get_config(ui.state.quality_win)
+      expect.equal(top.col, bottom.col, "still the same edge")
+      expect.equal(top.width, bottom.width, "still the same width")
+
+      vim.o.columns = columns
+    end)
+  end)
+
+  it("shows the quality pane even with no completion", function()
+    with_layout("split", function(bufnr)
+      ui.show_recommendations({ finding("R013", 5) }, bufnr)
+      ui.open()
+      ui.render()
+
+      expect.equal(#ui.state.suggestions, 0, "nothing to insert")
+      expect.matches(text(ui.state.quality_buf), "Nested loop", "but plenty to say")
+    end)
+  end)
+
+  it("closing takes both panes", function()
+    with_layout("split", function(bufnr)
+      ui.show_recommendations({ completion(2), finding("R013", 5) }, bufnr)
+      ui.open()
+      expect.truthy(ui.quality_is_open())
+
+      ui.close()
+      expect.falsy(ui.is_open())
+      expect.falsy(ui.quality_is_open(), "no orphan float left behind")
+    end)
+  end)
+
+  it("findings cannot crowd out the completion", function()
+    with_layout("split", function(bufnr)
+      local many = { completion(2) }
+      for i = 1, 20 do
+        table.insert(many, finding("R0" .. i, i, "finding " .. i))
+      end
+      ui.show_recommendations(many, bufnr)
+      ui.open()
+      ui.render()
+
+      expect.matches(text(ui.state.buf), "Complete 3 lines", "still visible with 20 findings")
+    end)
+  end)
+end)
+
+describe("single layout", function()
+  it("keeps everything in one pane", function()
+    with_layout("single", function(bufnr)
+      ui.show_recommendations({ completion(2), finding("R013", 5) }, bufnr)
+      ui.open()
+      ui.render()
+
+      local shown = text(ui.state.buf)
+      expect.matches(shown, "Complete 3 lines")
+      expect.matches(shown, "Nested loop", "both in the same list, as before")
+      expect.falsy(ui.quality_is_open(), "no second pane")
+    end)
+  end)
+
+  it("closes the second pane when switching back", function()
+    config.setup({ filetypes = { "lua" }, auto_trigger = false, ui = { layout = "split", auto_open = false } })
+    local bufnr = t.make_buffer({ "local a = 1" }, "lua")
+    vim.api.nvim_set_current_buf(bufnr)
+    ui.state.suggestions = {}
+    ui.show_recommendations({ completion(1), finding("R013", 1) }, bufnr)
+    ui.open()
+    expect.truthy(ui.quality_is_open())
+
+    config.setup({ filetypes = { "lua" }, auto_trigger = false, ui = { layout = "single", auto_open = false } })
+    ui.open()
+    expect.falsy(ui.quality_is_open(), "the pane went away with the layout")
+
+    ui.close()
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+end)

@@ -166,6 +166,12 @@ return {
     -- nicer separators, but a font without them renders "?" instead - which is
     -- worse than a plain hyphen. Set "unicode" if you run a Nerd Font.
     glyphs = "ascii",
+    -- ISS-036: "single" is one list of everything; "split" separates what the
+    -- model proposes from what is wrong with the code you already have. They
+    -- are different kinds of thing and ranking them against each other is
+    -- meaningless.
+    layout = "single",
+    suggestion_height = 8,
     -- ISS-032: show the completion where the cursor is, not only in the panel.
     ghost = {
       enabled = true,

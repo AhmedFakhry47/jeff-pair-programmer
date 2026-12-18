@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (322 assertions) + smoke + eval
+make check    # lint + format + test (330 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -146,6 +146,21 @@ Either way it is a single undoable edit. Unmarked suggestions have no safe
 mechanical fix, so applying jumps to the line instead - the panel footer says
 which.
 
+### Two panels, or one
+
+`ui.layout = "split"` puts them in separate windows, because they are
+different kinds of thing:
+
+- **suggestions** (top) — what the model proposes for the cursor. Usually one
+  entry.
+- **code quality** (bottom) — what is wrong with the code you already have:
+  dead code, nested loops, complexity, debug statements, with the reasoning.
+
+Ranking a completion against "7 parameters" in one list is meaningless, and a
+noisy file could push the completion off the bottom. `max_count` applies per
+panel in the split layout. Default is `"single"`, which is one list of
+everything.
+
 Model completions appear twice, deliberately: as ghost text at the cursor,
 where you can read them in context, and in the panel, where they sit alongside
 the rule findings. One suggestion, two surfaces.
@@ -259,6 +274,8 @@ require("pair").setup({
   providers = { "rules" },         -- add "local_llm" to enable the model
 
   ui = {
+    layout = "single",             -- "split" for separate suggestion/quality panes
+    suggestion_height = 8,         -- rows for the suggestion pane when split
     ghost = {
       enabled = true,              -- draw completions at the cursor
       accept_key = "<Tab>",        -- whole block; false to bind nothing
@@ -469,7 +486,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 322 assertions in a real Neovim (no external deps)
+make test         # 330 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)
