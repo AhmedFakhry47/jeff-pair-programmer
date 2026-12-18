@@ -163,6 +163,31 @@ describe("split layout", function()
     end)
   end)
 
+  it("auto-opens for findings alone", function()
+    -- The panel never appeared on files with findings and no completion:
+    -- show_recommendations returned early before reaching auto_open, so
+    -- exactly the files with the most to say showed nothing.
+    config.setup({
+      filetypes = { "lua" },
+      auto_trigger = false,
+      ui = { layout = "split", auto_open = true },
+    })
+    local bufnr = t.make_buffer({ "local a = 1" }, "lua")
+    vim.api.nvim_set_current_buf(bufnr)
+    ui.close()
+    ui.state.suggestions = {}
+    ui.state.quality_suggestions = {}
+
+    ui.show_recommendations({ finding("R013", 1) }, bufnr)
+
+    expect.truthy(ui.quality_is_open(), "opened without being asked")
+    expect.matches(text(ui.state.quality_buf), "Nested loop")
+
+    ui.close()
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
   it("closing takes both panes", function()
     with_layout("split", function(bufnr)
       ui.show_recommendations({ completion(2), finding("R013", 5) }, bufnr)

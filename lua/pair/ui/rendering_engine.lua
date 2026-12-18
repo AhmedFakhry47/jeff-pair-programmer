@@ -477,7 +477,11 @@ function M.show_recommendations(suggestions, source_bufnr)
     end
   end
 
-  if #M.state.suggestions == 0 then
+  -- "Nothing to show" means both panes are empty. In the split layout a file
+  -- can have six findings and no completion, and returning here left
+  -- auto_open unreached - so the panel never appeared on exactly the files
+  -- with the most to say.
+  if #M.state.suggestions == 0 and #M.state.quality_suggestions == 0 then
     if M.is_open() then
       M.render()
     end
