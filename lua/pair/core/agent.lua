@@ -605,6 +605,95 @@ function M.apply_current(bufnr)
   return true
 end
 
+---Apply mechanical fixes on save (ISS-038).
+---
+---Deliberately narrow: rule fixes only, above a confidence floor, computed
+---fresh and synchronously so the edit matches the buffer being written rather
+---than whatever the last async analysis happened to produce.
+---@param bufnr integer
+---@return integer applied
+function M.auto_apply(bufnr)
+  bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
+  local cfg = config.get().auto_apply or {}
+  if not cfg.on_save or not vim.api.nvim_buf_is_valid(bufnr) or not M._attached[bufnr] then
+    return 0
+  end
+
+  -- Recompute rather than trust the panel: the buffer may have moved on since
+  -- the last analysis, and applying a stale fix is how files get corrupted.
+  --
+  -- The rules provider directly, not the configured provider list: with the
+  -- model enabled the generic path is asynchronous and returns nothing to a
+  -- synchronous caller, so a save silently applied nothing. A save must not
+  -- wait on a model anyway.
+  local fresh = {}
+  local ok = pcall(function()
+    local context = context_builder.capture(bufnr)
+    require("pair.providers.rules").generate(context, function(_, suggestions)
+      fresh = generator.format(suggestions or {})
+    end)
+  end)
+  if not ok then
+    return 0
+  end
+
+  local allow = nil
+  if type(cfg.rules) == "table" then
+    allow = {}
+    for _, id in ipairs(cfg.rules) do
+      allow[id] = true
+    end
+  end
+
+  local floor = cfg.min_confidence or 0.75
+  local fixable = {}
+  for _, suggestion in ipairs(fresh) do
+    local eligible = suggestion.fix
+      and suggestion.category ~= "completion"
+      and (suggestion.confidence or 0) >= floor
+      and (allow == nil or allow[suggestion.rule])
+    if eligible then
+      table.insert(fixable, suggestion)
+    end
+  end
+
+  if #fixable == 0 then
+    return 0
+  end
+
+  -- Bottom-up, so an edit never moves the coordinates of one still to come.
+  table.sort(fixable, function(a, b)
+    if a.fix.start_lnum ~= b.fix.start_lnum then
+      return a.fix.start_lnum > b.fix.start_lnum
+    end
+    return a.fix.start_col > b.fix.start_col
+  end)
+
+  -- Start a fresh undo block before touching anything. Without this the
+  -- batch joins onto whatever the user did last, so one `u` after saving
+  -- would revert their typing as well as our fixes.
+  local levels = vim.api.nvim_get_option_value("undolevels", { buf = bufnr })
+  pcall(vim.api.nvim_set_option_value, "undolevels", levels, { buf = bufnr })
+
+  local applied, first = 0, true
+  for _, suggestion in ipairs(fixable) do
+    if not first then
+      pcall(vim.cmd, "silent! undojoin")
+    end
+    first = false
+    local done = M.apply_fix(bufnr, suggestion.fix)
+    if done then
+      applied = applied + 1
+      pcall(feedback.record, suggestion, "accepted", { source = "auto_apply" })
+    end
+  end
+
+  if applied > 0 then
+    vim.notify(string.format("pair.nvim: applied %d fix(es) on save", applied), vim.log.levels.INFO)
+  end
+  return applied
+end
+
 ---Apply every applyable fix within a line range, as one undo step (ISS-028).
 ---
 ---Correctness comes from ordering, not from recomputing offsets: applied
@@ -831,6 +920,13 @@ function M.register_hooks()
   -- that is not the one it proposed, makes it a lie.
   on({ "CursorMoved", "InsertLeave", "BufLeave" }, function()
     ghost.clear()
+  end)
+
+  -- Apply mechanical fixes on write, if asked to (ISS-038). Rules only and
+  -- synchronous: a save must not wait on a model, and a completion is
+  -- cursor-anchored so it has no business being applied by a file write.
+  on({ "BufWritePre" }, function(event)
+    M.auto_apply(event.buf)
   end)
 
   on({ "BufDelete", "BufWipeout" }, function(event)

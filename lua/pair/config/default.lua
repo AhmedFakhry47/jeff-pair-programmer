@@ -54,6 +54,21 @@ return {
   },
 
   -- Suggestions --------------------------------------------------------
+  -- Apply mechanical fixes without being asked (ISS-038).
+  --
+  -- Off by default: editing someone's buffer unprompted is a big thing to do
+  -- quietly. on_save is the familiar shape - the same contract as
+  -- format-on-save - and nothing is ever applied while you are typing, where
+  -- the cursor would jump out from under you.
+  auto_apply = {
+    on_save = false,
+    -- Only fixes we are confident in. R001 (0.9) and R004 (0.75) qualify;
+    -- anything speculative does not.
+    min_confidence = 0.75,
+    -- nil means "any rule with a fix". A list restricts it, e.g. { "R001" }.
+    rules = nil,
+  },
+
   suggestions = {
     max_count = 5,
     minimum_confidence = 0.5,
