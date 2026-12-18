@@ -76,13 +76,17 @@ function M.show(bufnr, suggestion)
   local cfg = (config.get().ui or {}).ghost or {}
   local hl = cfg.highlight or "Comment"
 
-  -- Leading blank line means "start on the next line"; there is nothing to
-  -- draw inline, so everything becomes virtual lines.
+  -- A leading blank means "start on the next line". It is a positioning
+  -- instruction, not content: drawing it adds an empty row to the preview that
+  -- the user cannot accept and did not ask for.
   local inline = lines[1]
   local rest_from = 2
   if inline == nil or inline:gsub("%s+$", "") == "" then
     inline = nil
     rest_from = 1
+    while rest_from <= #lines and (lines[rest_from] or ""):gsub("%s+$", "") == "" do
+      rest_from = rest_from + 1
+    end
   end
 
   local virt_lines = {}
@@ -105,6 +109,107 @@ function M.show(bufnr, suggestion)
   M.state.bufnr = bufnr
   M.state.suggestion = suggestion
   M.state.lnum = lnum
+  return true
+end
+
+---Apply one line of what is displayed, and re-render the rest (ISS-035).
+---
+---A 3B model is often right for the first two lines and wrong after that.
+---All-or-nothing makes a half-good suggestion a chore: take ten lines and
+---delete seven, or reject and retype the part that was correct.
+---
+---No model request is made while walking a block - the remaining lines are
+---already in hand.
+---@return boolean applied
+function M.accept_line()
+  if not M.visible() then
+    return false
+  end
+
+  local bufnr = M.state.bufnr
+  local suggestion = M.state.suggestion
+  local lines = vim.deepcopy(suggestion.fix.replacement)
+
+  -- A blank first line means "start on the next line". Taking it alone would
+  -- insert a line break and call that an accepted line, which is not a unit
+  -- anyone wants.
+  local take = 1
+  if (lines[1] or ""):gsub("%s+$", "") == "" and #lines > 1 then
+    take = 2
+  end
+  if #lines <= take then
+    -- Nothing would remain; this is just an ordinary accept.
+    return M.accept()
+  end
+
+  local head = {}
+  for index = 1, take do
+    table.insert(head, lines[index])
+  end
+  local rest = {}
+  for index = take + 1, #lines do
+    table.insert(rest, lines[index])
+  end
+
+  M.clear()
+
+  local agent = require("pair.core.agent")
+  local applied, err = agent.apply_fix(bufnr, {
+    kind = #head > 1 and "insert_lines" or "insert",
+    start_lnum = suggestion.fix.start_lnum,
+    start_col = suggestion.fix.start_col,
+    end_lnum = suggestion.fix.end_lnum,
+    end_col = suggestion.fix.end_col,
+    replacement = head,
+  })
+  if not applied then
+    vim.notify("pair.nvim: could not apply line: " .. tostring(err), vim.log.levels.WARN)
+    return false
+  end
+
+  -- Record once per suggestion. Ten partial accepts are one accepted
+  -- suggestion, and the ranker would otherwise see ten.
+  if not suggestion._partially_accepted then
+    suggestion._partially_accepted = true
+    pcall(require("pair.core.feedback").record, suggestion, "accepted", { source = "ghost_line" })
+  end
+
+  -- Re-anchor what is left to the end of what was just inserted. The leading
+  -- blank is what puts the remainder on its own line.
+  local anchor_lnum = suggestion.fix.start_lnum + (#head - 1)
+  local anchor_col = (#head == 1) and ((suggestion.fix.start_col or 0) + #head[1]) or #(head[#head] or "")
+
+  local remainder = vim.tbl_deep_extend("force", {}, suggestion)
+  remainder.fix = {
+    kind = "insert_lines",
+    start_lnum = anchor_lnum,
+    start_col = anchor_col,
+    end_lnum = anchor_lnum,
+    end_col = anchor_col,
+    replacement = vim.list_extend({ "" }, rest),
+  }
+  remainder.text = rest[1]
+  remainder.title = string.format("Complete %d more line(s): %s", #rest, (rest[1] or ""):gsub("^%s+", ""))
+
+  pcall(vim.api.nvim_win_set_cursor, 0, {
+    math.min(anchor_lnum, vim.api.nvim_buf_line_count(bufnr)),
+    anchor_col,
+  })
+
+  -- Keep the panel honest: a later whole-block accept must apply what is left,
+  -- not the original ten lines again.
+  local state = require("pair.core.state_manager")
+  local current = state.get_suggestions(bufnr) or {}
+  for index, entry in ipairs(current) do
+    if entry == suggestion then
+      current[index] = remainder
+      break
+    end
+  end
+  pcall(state.set_suggestions, bufnr, current)
+  pcall(require("pair.ui.rendering_engine").show_recommendations, current, bufnr)
+
+  M.show(bufnr, remainder)
   return true
 end
 

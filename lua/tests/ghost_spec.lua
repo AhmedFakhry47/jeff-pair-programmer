@@ -84,7 +84,9 @@ describe("inline ghost text", function()
 
       local details = marks(bufnr)[1][4]
       expect.falsy(details.virt_text, "nothing to draw inline")
-      expect.equal(#details.virt_lines, 2, "both lines go below")
+      -- The leading blank positions the block; it is not a line to preview.
+      expect.equal(#details.virt_lines, 1, "the one line of content goes below")
+      expect.equal(details.virt_lines[1][1][1], "    return rows")
     end)
   end)
 
@@ -170,6 +172,118 @@ describe("inline ghost text", function()
   it("refuses to anchor past the end of the buffer", function()
     with_buffer({ "def totals(rows):", "    " }, function(bufnr)
       expect.falsy(ghost.show(bufnr, completion({ "x = 1" }, 99, 0)), "that line does not exist")
+    end)
+  end)
+end)
+
+describe("accepting one line at a time", function()
+  local state = require("pair.core.state_manager")
+
+  it("inserts only the first line and keeps the rest showing", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "total = 0", "    for row in rows:", "        total += row" }, 2, 4))
+
+      expect.truthy(ghost.accept_line())
+
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[2], "    total = 0", "one line landed")
+      expect.equal(#lines, 2, "and only one")
+      expect.truthy(ghost.visible(), "the remainder is still offered")
+
+      local drawn = marks(bufnr)[1][4]
+      expect.equal(#drawn.virt_lines, 2, "two lines left to take")
+    end)
+  end)
+
+  it("walks the whole block, then clears", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "total = 0", "    for row in rows:", "        total += row" }, 2, 4))
+
+      ghost.accept_line()
+      ghost.accept_line()
+      expect.truthy(ghost.visible(), "one line still to go")
+      ghost.accept_line()
+
+      expect.falsy(ghost.visible(), "nothing left to show")
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), {
+        "def totals(rows):",
+        "    total = 0",
+        "    for row in rows:",
+        "        total += row",
+      }, "same result as accepting the block in one go")
+    end)
+  end)
+
+  it("takes the line break and the first line together", function()
+    -- A completion that starts on a new line: accepting a bare blank line is
+    -- not a unit anyone wants.
+    with_buffer({ "def totals(rows):", "    rows = load(path)" }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 21 })
+      ghost.show(bufnr, completion({ "", "    total = 0", "    return total" }, 2, 21))
+
+      ghost.accept_line()
+
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[2], "    rows = load(path)", "the anchor line is untouched")
+      expect.equal(lines[3], "    total = 0", "content came with the line break")
+      expect.truthy(ghost.visible(), "one line remains")
+    end)
+  end)
+
+  it("behaves like a full accept for a single-line completion", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "return sum(rows)" }, 2, 4))
+
+      expect.truthy(ghost.accept_line())
+      expect.equal(vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1], "    return sum(rows)")
+      expect.falsy(ghost.visible())
+    end)
+  end)
+
+  it("updates the panel entry to the remainder", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      local suggestion = completion({ "total = 0", "    return total" }, 2, 4)
+      state.set_suggestions(bufnr, { suggestion })
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, suggestion)
+
+      ghost.accept_line()
+
+      local entry = state.get_suggestions(bufnr)[1]
+      expect.equal(#entry.fix.replacement, 2, "a leading break plus the one remaining line")
+      expect.equal(entry.fix.replacement[2], "    return total", "the line already taken is gone")
+      expect.matches(entry.title, "1 more line")
+    end)
+  end)
+
+  it("records one acceptance for the whole block, not one per line", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      local feedback = require("pair.core.feedback")
+      local recorded = 0
+      local real = feedback.record
+      feedback.record = function(...)
+        recorded = recorded + 1
+        return real(...)
+      end
+
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      ghost.show(bufnr, completion({ "a = 1", "    b = 2", "    c = 3" }, 2, 4))
+      ghost.accept_line()
+      ghost.accept_line()
+
+      feedback.record = real
+      expect.equal(recorded, 1, "the ranker must not see one suggestion as several")
+    end)
+  end)
+
+  it("does nothing when there is no ghost", function()
+    with_buffer({ "def totals(rows):", "    " }, function(bufnr)
+      local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.falsy(ghost.accept_line())
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), before)
     end)
   end)
 end)

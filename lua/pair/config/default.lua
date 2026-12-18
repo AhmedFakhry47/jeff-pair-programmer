@@ -173,6 +173,9 @@ return {
       -- existing mapping is reported rather than silently replaced; set this
       -- to another key, or false to opt out of the keymap entirely.
       accept_key = "<Tab>",
+      -- ISS-035: take one line at a time. A 3B model is often right for the
+      -- first lines and wrong after; all-or-nothing wastes the good part.
+      accept_line_key = "<C-l>",
       highlight = "Comment",
     },
     -- How many lines of a multi-line completion to preview in the panel.

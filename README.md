@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (314 assertions) + smoke + eval
+make check    # lint + format + test (321 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -130,8 +130,9 @@ Suggestions marked `*` carry a fix. There are two ways to apply one:
 - **From inside the panel:** `<leader>af` to focus it, `j`/`k` to move, `<CR>`
   to apply, `q` to return the cursor to your code.
 - **Inline, where the cursor is:** model completions also render as ghost text
-  at the cursor. The accept key (default `<Tab>`) applies exactly what is
-  drawn.
+  at the cursor. `<Tab>` takes the whole block; `<C-l>` takes **one line** and
+  re-draws the rest, so a suggestion that is right for three lines and wrong
+  after that is still worth having.
 
 Either way it is a single undoable edit. Unmarked suggestions have no safe
 mechanical fix, so applying jumps to the line instead - the panel footer says
@@ -178,7 +179,8 @@ suggestion panel.
 | global | `<leader>al` | Apply the fix on the cursor line |
 | global | `<leader>aA` | Apply every rule fix in the buffer, as one undo step |
 | global | `<leader>af` | Focus the panel |
-| insert | `<Tab>` | Accept the inline completion (configurable; see above) |
+| insert | `<Tab>` | Accept the whole inline completion (configurable) |
+| insert | `<C-l>` | Accept **one line** of it, keep the rest showing |
 | global | `<leader>aj` / `<leader>ak` | Select next / previous suggestion |
 | global | `<leader>ap` | Toggle panel |
 | global | `<leader>ax` | Explain selected suggestion |
@@ -250,7 +252,8 @@ require("pair").setup({
   ui = {
     ghost = {
       enabled = true,              -- draw completions at the cursor
-      accept_key = "<Tab>",        -- false to bind nothing
+      accept_key = "<Tab>",        -- whole block; false to bind nothing
+      accept_line_key = "<C-l>",   -- one line at a time
       highlight = "Comment",
     },
   },
@@ -457,7 +460,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 314 assertions in a real Neovim (no external deps)
+make test         # 321 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)

@@ -750,33 +750,42 @@ function M.setup_keymaps()
   -- key normally does when no ghost is showing, so it does not become a dead
   -- key the rest of the time.
   local ghost_cfg = (config.get().ui or {}).ghost or {}
-  local accept_key = ghost_cfg.accept_key
-  if accept_key and accept_key ~= false and ghost_cfg.enabled ~= false then
-    local existing = vim.fn.maparg(accept_key, "i", false, true)
-    if M.key_is_taken(existing) then
-      -- Once per session: setup_keymaps runs on every setup(), and a warning
-      -- repeated on every reconfiguration is noise people learn to ignore.
-      if not M._ghost_key_warned then
-        M._ghost_key_warned = true
-        vim.schedule(function()
-          vim.notify(
-            string.format(
-              "pair.nvim: %s is already mapped in insert mode; leaving it alone. "
-                .. "Set ui.ghost.accept_key to another key, or false.",
-              accept_key
-            ),
-            vim.log.levels.WARN
-          )
-        end)
-      end
-    else
-      vim.keymap.set("i", accept_key, function()
-        if ghost.visible() then
-          ghost.accept()
-          return ""
+  if ghost_cfg.enabled ~= false then
+    -- Two accept keys: the whole block, or one line of it. Both fall through
+    -- to the key's normal behaviour when no ghost is showing, so neither
+    -- becomes a dead key the rest of the time.
+    local bindings = {
+      { key = ghost_cfg.accept_key, fn = ghost.accept, desc = "pair: accept the inline completion" },
+      { key = ghost_cfg.accept_line_key, fn = ghost.accept_line, desc = "pair: accept one line of the completion" },
+    }
+
+    for _, binding in ipairs(bindings) do
+      local key = binding.key
+      if key and key ~= false then
+        if M.key_is_taken(vim.fn.maparg(key, "i", false, true)) then
+          if not M._ghost_key_warned then
+            M._ghost_key_warned = true
+            vim.schedule(function()
+              vim.notify(
+                string.format(
+                  "pair.nvim: %s is already mapped in insert mode; leaving it alone. "
+                    .. "Set ui.ghost.accept_key / accept_line_key to another key, or false.",
+                  key
+                ),
+                vim.log.levels.WARN
+              )
+            end)
+          end
+        else
+          vim.keymap.set("i", key, function()
+            if ghost.visible() then
+              binding.fn()
+              return ""
+            end
+            return vim.api.nvim_replace_termcodes(key, true, true, true)
+          end, { expr = true, silent = true, desc = binding.desc })
         end
-        return vim.api.nvim_replace_termcodes(accept_key, true, true, true)
-      end, { expr = true, silent = true, desc = "pair: accept the inline completion" })
+      end
     end
   end
 
