@@ -94,6 +94,46 @@ describe("split layout", function()
     end)
   end)
 
+  it("sizes each pane from its own setting", function()
+    config.setup({
+      filetypes = { "lua" },
+      auto_trigger = false,
+      ui = { layout = "split", auto_open = false, suggestion_height = 5, quality_height = 7 },
+    })
+    local bufnr = t.make_buffer({ "local a = 1" }, "lua")
+    vim.api.nvim_set_current_buf(bufnr)
+    ui.state.suggestions = {}
+    ui.show_recommendations({ completion(1), finding("R013", 1) }, bufnr)
+    ui.open()
+
+    expect.equal(vim.api.nvim_win_get_config(ui.state.win).height, 5, "suggestion pane")
+    expect.equal(vim.api.nvim_win_get_config(ui.state.quality_win).height, 7, "quality pane")
+
+    ui.close()
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
+  it("ignores a height that would not fit", function()
+    config.setup({
+      filetypes = { "lua" },
+      auto_trigger = false,
+      ui = { layout = "split", auto_open = false, suggestion_height = 5, quality_height = 9999 },
+    })
+    local bufnr = t.make_buffer({ "local a = 1" }, "lua")
+    vim.api.nvim_set_current_buf(bufnr)
+    ui.state.suggestions = {}
+    ui.show_recommendations({ completion(1), finding("R013", 1) }, bufnr)
+    ui.open()
+
+    local bottom = vim.api.nvim_win_get_config(ui.state.quality_win)
+    expect.truthy(bottom.row + bottom.height <= vim.o.lines, "clamped to fit rather than pushed off screen")
+
+    ui.close()
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+    config.reset()
+  end)
+
   it("keeps the panes aligned after a resize", function()
     with_layout("split", function(bufnr)
       ui.show_recommendations({ completion(2), finding("R013", 5) }, bufnr)

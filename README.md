@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (359 assertions) + smoke + eval
+make check    # lint + format + test (361 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -279,7 +279,11 @@ require("pair").setup({
 
   ui = {
     layout = "single",             -- "split" for separate suggestion/quality panes
-    suggestion_height = 8,         -- rows for the suggestion pane when split
+    width = 0.4,                   -- fraction of the screen, or columns if > 1
+    height = 20,                   -- rows, single layout
+    suggestion_height = 8,         -- rows for the top pane when split
+    quality_height = nil,          -- rows for the bottom pane; nil fills the rest
+    position = "right",            -- or "left"
     ghost = {
       enabled = true,              -- draw completions at the cursor
       accept_key = "<Tab>",        -- whole block; false to bind nothing
@@ -492,7 +496,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 359 assertions in a real Neovim (no external deps)
+make test         # 361 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)

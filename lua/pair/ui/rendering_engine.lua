@@ -126,12 +126,23 @@ local function geometry(pane)
   if pane == "suggestions" or pane == "quality" then
     -- Borders cost a row each, so the split accounts for two of them.
     local suggestion_height = math.max(3, math.min(ui.suggestion_height or 8, math.floor(available / 2)))
+
+    -- The quality pane fills what is left unless given an explicit height.
+    -- Both are clamped so the pair always fits the window, however the user
+    -- sets them: a configured height that pushes a pane off screen is worse
+    -- than one that is politely ignored.
+    local remaining = math.max(3, available - suggestion_height - 3)
+    local quality_height = remaining
+    if ui.quality_height then
+      quality_height = math.max(3, math.min(math.floor(ui.quality_height), remaining))
+    end
+
     if pane == "suggestions" then
       height = suggestion_height
       title = " suggestions "
     else
       row = 1 + suggestion_height + 2
-      height = math.max(3, available - suggestion_height - 3)
+      height = quality_height
       title = " code quality "
     end
   end

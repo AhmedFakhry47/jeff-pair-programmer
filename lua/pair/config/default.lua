@@ -186,7 +186,10 @@ return {
     -- are different kinds of thing and ranking them against each other is
     -- meaningless.
     layout = "single",
+    -- Split layout: rows for the top pane. The bottom one fills what is left
+    -- unless quality_height is set.
     suggestion_height = 8,
+    quality_height = nil,
     -- ISS-032: show the completion where the cursor is, not only in the panel.
     ghost = {
       enabled = true,
