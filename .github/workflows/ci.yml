@@ -35,7 +35,13 @@ jobs:
         run: ./scripts/install-parsers.sh
 
       - name: Test suite
-        run: make test
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee /tmp/test.out || {
+            echo "::error title=Test suite failed::$(grep -E '^  (FAIL|  -)' /tmp/test.out | head -20 | tr '\n' ' | ')"
+            grep -B2 -A6 'FAIL' /tmp/test.out | head -60
+            exit 1
+          }
 
       - name: Smoke test (must load with zero error output)
         run: make smoke
