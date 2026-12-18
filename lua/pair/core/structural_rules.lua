@@ -242,6 +242,39 @@ function M.loop_invariant_work(context)
   return out
 end
 
+-- R017: a method nested inside another method ----------------------------
+--
+-- `def forward(self, x)` indented one level too far ends up inside
+-- `__init__`, where it is defined on every construction and reachable from
+-- nowhere. Python accepts it silently. Found on a real file where it was the
+-- actual bug and nothing reported it.
+function M.nested_method(context)
+  local graph = graph_for(context)
+  if not graph or not graph.accurate then
+    return {}
+  end
+
+  local out = {}
+  for _, fn in ipairs(graph.functions) do
+    if fn.nested_in_function and fn.first_param == "self" then
+      table.insert(
+        out,
+        finding("R017", fn, {
+          title = "Method defined inside another method",
+          category = "best_practices",
+          severity = "warning",
+          confidence = 0.8,
+          reason = string.format(
+            "%s takes `self` but is defined inside another function, so it is re-created on every call and is not a method of the class. Usually one indent level too far.",
+            fn.name
+          ),
+        })
+      )
+    end
+  end
+  return out
+end
+
 -- R015: local function never called in this file -------------------------
 function M.unused_local_function(context)
   local graph = graph_for(context)
@@ -260,7 +293,16 @@ function M.unused_local_function(context)
     local anonymous = fn.name:match("^<anonymous")
     local public_api = fn.name:match("[%.:]")
 
-    if fn.private == true and not anonymous and not public_api and #fn.called_by == 0 then
+    -- A dunder is called by the language, not by your code: __init__ with no
+    -- callers in the file is a constructor, not dead code. Reported on a real
+    -- file and it was the only thing the tool had to say about it.
+    local dunder = fn.name:match("^__.*__$")
+
+    -- A method's callers are obj.method(), which this graph does not resolve,
+    -- so "nothing calls it here" is not evidence of anything.
+    local method = fn.method == true
+
+    if fn.private == true and not anonymous and not public_api and not dunder and not method and #fn.called_by == 0 then
       table.insert(
         out,
         finding("R015", fn, {
@@ -319,6 +361,7 @@ M.all = {
   { id = "R014", run = M.loop_invariant_work },
   { id = "R015", run = M.unused_local_function },
   { id = "R016", run = M.complexity },
+  { id = "R017", run = M.nested_method },
 }
 
 return M

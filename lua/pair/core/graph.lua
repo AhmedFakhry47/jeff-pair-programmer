@@ -155,6 +155,50 @@ local function is_private(node, lang, name)
   return nil
 end
 
+---Is this function defined inside a class, and inside another function?
+---
+---Both matter to the dead-code rule. A method's callers are `obj.method()`,
+---which this graph does not resolve, so "no callers here" says nothing about
+---whether it is used. And a method nested inside another method is almost
+---always an indentation mistake.
+---@param node userdata
+---@return boolean is_method
+---@return boolean nested_in_function
+local function enclosing(node)
+  local is_method, nested = false, false
+  local parent = node:parent()
+  while parent do
+    local kind = parent:type()
+    if kind:match("class") then
+      is_method = true
+    elseif kind:match("function_definition") or kind:match("function_declaration") or kind:match("method") then
+      nested = true
+    end
+    parent = parent:parent()
+  end
+  return is_method, nested
+end
+
+---Name of the first parameter, or nil. `self` marks a Python method.
+---@param node userdata
+---@param bufnr integer
+---@return string|nil
+local function first_param_name(node, bufnr)
+  local params = node:field("parameters")[1] or node:field("parameter_list")[1]
+  if not params then
+    return nil
+  end
+  for child in params:iter_children() do
+    if child:named() then
+      local ok, text = pcall(vim.treesitter.get_node_text, child, bufnr)
+      if ok and text then
+        return (text:gsub("[%s:,].*$", ""))
+      end
+    end
+  end
+  return nil
+end
+
 ---@param node userdata
 ---@return integer
 local function count_params(node)
@@ -241,8 +285,12 @@ local function treesitter_functions(bufnr, lang)
     if types[node:type()] then
       local srow, _, erow, _ = node:range()
       local fname = node_name(node, bufnr)
+      local is_method, nested_in_function = enclosing(node)
       local fn = {
         name = fname,
+        method = is_method,
+        nested_in_function = nested_in_function,
+        first_param = first_param_name(node, bufnr),
         private = is_private(node, lang, fname),
         start_lnum = srow + 1,
         end_lnum = erow + 1,

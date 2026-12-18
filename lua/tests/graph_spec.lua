@@ -322,6 +322,50 @@ describe("structural rules", function()
     expect.falsy(r014[1].reason:match("nil%(%)"), "never the string nil")
   end)
 
+  it("R015 does not call __init__ dead code (regression)", function()
+    -- Reported on a real file: the only thing the tool had to say about a
+    -- broken neural-network class was that its constructor was never called.
+    local findings = run_rules({
+      "class NeuralNetwork:",
+      "    def __init__(self, size):",
+      "        self.size = size",
+      "",
+      "    def _helper(self):",
+      "        return self.size",
+    }, "python")
+
+    expect.equal(#by_rule(findings, "R015"), 0, "dunders are called by the language, methods via instances")
+  end)
+
+  it("R017 catches a method indented into another method", function()
+    -- `def forward` one level too far ends up inside __init__: defined on
+    -- every construction, reachable from nowhere, and Python says nothing.
+    local findings = run_rules({
+      "class NeuralNetwork:",
+      "    def __init__(self, size):",
+      "        self.size = size",
+      "",
+      "        def forward(self, x):",
+      "            return x * self.size",
+    }, "python")
+
+    local r017 = by_rule(findings, "R017")
+    expect.equal(#r017, 1)
+    expect.matches(r017[1].reason, "indent", "says what the likely cause is")
+  end)
+
+  it("R017 leaves a genuine closure alone", function()
+    -- A nested function that does not take self is just a closure.
+    local findings = run_rules({
+      "def outer(items):",
+      "    def key(item):",
+      "        return item.name",
+      "    return sorted(items, key=key)",
+    }, "python")
+
+    expect.equal(#by_rule(findings, "R017"), 0, "no self, no claim")
+  end)
+
   it("R010 and R012 respect their thresholds", function()
     local long = {}
     for i = 1, 80 do
