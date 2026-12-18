@@ -20,7 +20,30 @@ M.state = {
   quality_buf = nil,
   quality_win = nil,
   quality_suggestions = {},
+  -- Which pane the selection and the apply keys act on. Split in two meant
+  -- the quality pane could be read but not used: nothing selected in it and
+  -- nothing could be applied from it.
+  active_pane = "suggestions",
 }
+
+---The list the selection currently refers to.
+---
+---Falls back to whichever pane has something in it, so `<leader>aa` on a file
+---with findings and no completion still has a target.
+---@return table[] list
+---@return string pane
+function M.active_list()
+  if not M.state.quality_suggestions or #M.state.quality_suggestions == 0 then
+    return M.state.suggestions, "suggestions"
+  end
+  if #M.state.suggestions == 0 then
+    return M.state.quality_suggestions, "quality"
+  end
+  if M.state.active_pane == "quality" then
+    return M.state.quality_suggestions, "quality"
+  end
+  return M.state.suggestions, "suggestions"
+end
 
 local NS = vim.api.nvim_create_namespace("pair_panel")
 
@@ -394,8 +417,15 @@ end
 
 function M.render()
   if two_pane() then
+    local _, active = M.active_list()
+    -- The cursor marker belongs in the pane that owns the selection; showing
+    -- it in both would claim two selections exist.
+    local saved = M.state.cursor
+    M.state.cursor = (active == "suggestions") and saved or -1
     paint(ensure_buffer(), M.state.win, M.state.suggestions, "suggestions")
+    M.state.cursor = (active == "quality") and saved or -1
     paint(ensure_quality_buffer(), M.state.quality_win, M.state.quality_suggestions, "quality")
+    M.state.cursor = saved
     return
   end
 
@@ -454,12 +484,14 @@ M.show_recommendation = M.show_recommendations
 
 ---@return table|nil
 function M.current_suggestion()
-  return M.state.suggestions[M.state.cursor]
+  local list = M.active_list()
+  return list[M.state.cursor]
 end
 
 ---@param delta integer
 function M.move(delta)
-  local count = #M.state.suggestions
+  local list = M.active_list()
+  local count = #list
   if count == 0 then
     return
   end
@@ -488,9 +520,10 @@ end
 ---Remove a suggestion from the panel (after accept/reject).
 ---@param index integer
 function M.remove(index)
-  table.remove(M.state.suggestions, index)
-  if M.state.cursor > #M.state.suggestions then
-    M.state.cursor = math.max(1, #M.state.suggestions)
+  local list = M.active_list()
+  table.remove(list, index)
+  if M.state.cursor > #list then
+    M.state.cursor = math.max(1, #list)
   end
   M.render()
 end
@@ -547,11 +580,22 @@ end
 ---enter = false and nothing ever focused it afterwards, so the footer listed
 ---four keys that could not be pressed.
 ---@return boolean focused
-function M.focus()
-  if #M.state.suggestions == 0 then
+function M.focus(pane)
+  -- Default to whichever pane has content, preferring the one with an action
+  -- attached. Refusing because the SUGGESTION pane was empty left the quality
+  -- pane unreachable on a file with findings and no completion.
+  if pane == nil then
+    pane = (#M.state.suggestions > 0) and "suggestions" or "quality"
+  end
+
+  local list = (pane == "quality") and M.state.quality_suggestions or M.state.suggestions
+  if not list or #list == 0 then
     vim.notify("pair.nvim: no suggestions to review", vim.log.levels.INFO)
     return false
   end
+
+  M.state.active_pane = pane
+  M.state.cursor = math.min(M.state.cursor, #list)
 
   if not M.is_open() then
     M.open()
@@ -565,7 +609,12 @@ function M.focus()
   -- Record the window we came from here as well as in open(): the panel may
   -- have been opened from a different window than the one in use now.
   M.state.origin_win = vim.api.nvim_get_current_win()
-  vim.api.nvim_set_current_win(M.state.win)
+  local target = (pane == "quality") and M.state.quality_win or M.state.win
+  if not (target and vim.api.nvim_win_is_valid(target)) then
+    target = M.state.win
+  end
+  vim.api.nvim_set_current_win(target)
+  M.render()
   return true
 end
 

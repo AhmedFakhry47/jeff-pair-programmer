@@ -234,6 +234,8 @@ return {
       apply_current = "<leader>al",
       -- ISS-033: the panel's own keymaps need a way in.
       focus = "<leader>af",
+      -- Straight to the code-quality pane in the split layout.
+      focus_quality = "<leader>aq",
       apply_all = "<leader>aA",
       next = "<leader>aj",
       prev = "<leader>ak",

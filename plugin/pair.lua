@@ -16,9 +16,17 @@ command("PairAnalyze", function()
   vim.notify(string.format("pair.nvim: %d suggestion(s)", #suggestions), vim.log.levels.INFO)
 end, { desc = "Analyse the current buffer now" })
 
-command("PairFocus", function()
-  require("pair.ui.rendering_engine").focus()
-end, { desc = "Move the cursor into the suggestion panel" })
+command("PairFocus", function(opts)
+  -- :PairFocus quality goes straight to the code-quality pane.
+  local pane = (opts.args ~= "" and opts.args) or nil
+  require("pair.ui.rendering_engine").focus(pane)
+end, {
+  desc = "Move the cursor into a panel (suggestions | quality)",
+  nargs = "?",
+  complete = function()
+    return { "suggestions", "quality" }
+  end,
+})
 
 command("PairApplyAll", function()
   local applied, skipped = require("pair.core.agent").apply_all()

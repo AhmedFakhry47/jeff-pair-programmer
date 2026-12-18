@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (354 assertions) + smoke + eval
+make check    # lint + format + test (359 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -181,7 +181,7 @@ the rule findings. One suggestion, two surfaces.
 | `:PairApplyLine` | Apply one line of the suggestion on the cursor line |
 | `:PairApplyRange` | Apply every rule fix starting in a range: `:42PairApplyRange`, `:10,20PairApplyRange`, `:'<,'>PairApplyRange` |
 | `:PairApplyAll` | Apply every rule fix in the buffer, as one undo step |
-| `:PairFocus` | Move the cursor into the suggestion panel |
+| `:PairFocus` | Move the cursor into a panel — `:PairFocus quality` |
 | `:PairToggle` | Toggle the suggestion panel |
 | `:PairExplain` | Print full detail for the selected suggestion |
 | `:PairPause` / `:PairResume` | Pause / resume suggestions for the session |
@@ -204,7 +204,8 @@ suggestion panel.
 | global | `<leader>aa` | **Apply the selected suggestion, without leaving your code** |
 | global | `<leader>al` | Apply **one line** of the suggestion on the cursor line |
 | global | `<leader>aA` | Apply every rule fix in the buffer, as one undo step |
-| global | `<leader>af` | Focus the panel |
+| global | `<leader>af` | Focus a panel (the one with something to review) |
+| global | `<leader>aq` | Focus the code-quality panel directly |
 | insert | `<Tab>` | Accept the whole inline completion (configurable) |
 | insert | `<C-l>` | Accept down to the highlighted line (one line by default) |
 | insert | `<M-Down>` / `<M-Up>` | Walk the highlight through the proposed block |
@@ -491,7 +492,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 354 assertions in a real Neovim (no external deps)
+make test         # 359 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)
