@@ -366,6 +366,50 @@ describe("structural rules", function()
     expect.equal(#by_rule(findings, "R017"), 0, "no self, no claim")
   end)
 
+  it("R018 reports where the file stops parsing", function()
+    -- A stray `hello = ` made a real file invalid Python and the panel said
+    -- nothing at all, while every structural rule below it was quietly
+    -- working from a damaged tree.
+    local findings = run_rules({
+      "class Net:",
+      "    hello = ",
+      "    def __init__(self):",
+      "        self.x = 1",
+    }, "python")
+
+    local r018 = by_rule(findings, "R018")
+    expect.equal(#r018, 1)
+    expect.equal(r018[1].lnum, 2, "points at the line the parse broke on")
+    expect.matches(r018[1].reason, "unreliable", "says the other findings are suspect")
+  end)
+
+  it("R018 is silent on a file that parses", function()
+    local findings = run_rules({ "def f(a):", "    return a" }, "python")
+    expect.equal(#by_rule(findings, "R018"), 0)
+  end)
+
+  it("R019 reports a parameter the body never mentions", function()
+    local findings = run_rules({
+      "def transform(rows, mode):",
+      "    return [r for r in rows]",
+    }, "python")
+
+    local r019 = by_rule(findings, "R019")
+    expect.equal(#r019, 1)
+    expect.matches(r019[1].title, "mode", "names the parameter")
+  end)
+
+  it("R019 leaves self, cls and _ alone", function()
+    local findings = run_rules({
+      "class Net:",
+      "    def method(self, _unused, used):",
+      "        return used",
+    }, "python")
+
+    -- `self` is the receiver and `_unused` is the convention for "on purpose".
+    expect.equal(#by_rule(findings, "R019"), 0)
+  end)
+
   it("R010 and R012 respect their thresholds", function()
     local long = {}
     for i = 1, 80 do

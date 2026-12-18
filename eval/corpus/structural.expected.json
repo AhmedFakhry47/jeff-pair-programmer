@@ -1,14 +1,68 @@
 {
   "language": "lua",
   "expected": [
-    { "rule": "R011", "lnum": 12, "why": "M.process takes 6 parameters, limit 5" },
-    { "rule": "R013", "lnum": 15, "why": "a loop nested inside another loop" },
-    { "rule": "R015", "lnum": 2, "why": "unused_helper is file-private and never called" }
+    {
+      "rule": "R011",
+      "lnum": 12,
+      "why": "M.process takes 6 parameters, limit 5"
+    },
+    {
+      "rule": "R013",
+      "lnum": 15,
+      "why": "a loop nested inside another loop"
+    },
+    {
+      "rule": "R015",
+      "lnum": 2,
+      "why": "unused_helper is file-private and never called"
+    },
+    {
+      "rule": "R019",
+      "lnum": 12,
+      "why": "M.process declares retries and never mentions it in the body"
+    },
+    {
+      "rule": "R019",
+      "lnum": 12,
+      "why": "M.process declares timeout and never mentions it in the body"
+    },
+    {
+      "rule": "R019",
+      "lnum": 12,
+      "why": "M.process declares logger and never mentions it in the body"
+    },
+    {
+      "rule": "R019",
+      "lnum": 12,
+      "why": "M.process declares cache and never mentions it in the body"
+    }
   ],
   "false_positives": [
-    { "rule": "R015", "lnum": 6, "why": "used_helper IS called by M.process" },
-    { "rule": "R015", "lnum": 12, "why": "M.process is dotted, i.e. public API, not dead code" },
-    { "rule": "R010", "lnum": 12, "why": "11 lines is well under the 60-line limit" },
-    { "rule": "R014", "lnum": 17, "why": "used_helper() in a loop is not an expensive call" }
+    {
+      "rule": "R015",
+      "lnum": 6,
+      "why": "used_helper IS called by M.process"
+    },
+    {
+      "rule": "R015",
+      "lnum": 12,
+      "why": "M.process is dotted, i.e. public API, not dead code"
+    },
+    {
+      "rule": "R010",
+      "lnum": 12,
+      "why": "11 lines is well under the 60-line limit"
+    },
+    {
+      "rule": "R014",
+      "lnum": 17,
+      "why": "used_helper() in a loop is not an expensive call"
+    },
+    {
+      "rule": "R019",
+      "lnum": 12,
+      "why": "opts IS used - `for _, opt in ipairs(opts)` - so it must not be reported",
+      "title_match": "opts"
+    }
   ]
 }

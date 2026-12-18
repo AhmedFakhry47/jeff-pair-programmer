@@ -1,11 +1,32 @@
 {
   "language": "python",
   "expected": [
-    { "rule": "R001", "lnum": 12, "why": "print() left in source" },
-    { "rule": "R005", "lnum": 13, "why": "subprocess.call with shell=True" }
+    {
+      "rule": "R001",
+      "lnum": 12,
+      "why": "print() left in source"
+    },
+    {
+      "rule": "R005",
+      "lnum": 13,
+      "why": "subprocess.call with shell=True"
+    },
+    {
+      "rule": "R019",
+      "lnum": 10,
+      "why": "run_task(name, payload) never uses payload; the only mention is in a FIXME comment"
+    }
   ],
   "false_positives": [
-    { "rule": "R002", "lnum": 11, "why": "FIXME(jeff) has an owner and must not be flagged" },
-    { "rule": "R001", "lnum": 18, "why": "a docstring is not a debug statement" }
+    {
+      "rule": "R002",
+      "lnum": 11,
+      "why": "FIXME(jeff) has an owner and must not be flagged"
+    },
+    {
+      "rule": "R001",
+      "lnum": 18,
+      "why": "a docstring is not a debug statement"
+    }
   ]
 }

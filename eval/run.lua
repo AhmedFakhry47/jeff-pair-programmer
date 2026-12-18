@@ -117,11 +117,16 @@ for _, name in ipairs(corpus_files()) do
   local elapsed_ms = (uv.hrtime() - started) / 1e6
   table.insert(latencies, elapsed_ms)
 
-  -- Index what we produced, keyed rule:line.
-  local produced, produced_list = {}, {}
+  -- Index what we produced, keyed rule:line. Titles are kept alongside
+  -- because one rule can legitimately fire several times on one line - four
+  -- unused parameters of the same function, say - and an expectation needs a
+  -- way to name which one it means.
+  local produced, produced_list, titles = {}, {}, {}
   for _, s in ipairs(suggestions) do
     local key = string.format("%s:%d", s.rule, s.lnum)
     produced[key] = true
+    titles[key] = titles[key] or {}
+    table.insert(titles[key], s.title or "")
     table.insert(produced_list, key)
   end
   table.sort(produced_list)
@@ -156,7 +161,21 @@ for _, name in ipairs(corpus_files()) do
   -- before; firing one is a hard failure, not just a precision hit.
   for _, forbidden in ipairs(expected.false_positives or {}) do
     local key = string.format("%s:%d", forbidden.rule, forbidden.lnum)
-    if produced[key] then
+    local fired = produced[key]
+
+    -- With `title_match`, only a finding whose title matches counts. Without
+    -- it, any finding at that rule and line does.
+    if fired and forbidden.title_match then
+      fired = false
+      for _, title in ipairs(titles[key] or {}) do
+        if title:match(forbidden.title_match) then
+          fired = true
+          break
+        end
+      end
+    end
+
+    if fired then
       totals.forbidden = totals.forbidden + 1
       table.insert(file_report.forbidden, key .. "  (" .. forbidden.why .. ")")
     end

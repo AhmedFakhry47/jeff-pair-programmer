@@ -180,6 +180,54 @@ local function enclosing(node)
 end
 
 ---Name of the first parameter, or nil. `self` marks a Python method.
+---Every parameter name, in order.
+---@param node userdata
+---@param bufnr integer
+---@return string[]
+local function param_names(node, bufnr)
+  local out = {}
+  local params = node:field("parameters")[1] or node:field("parameter_list")[1]
+  if not params then
+    return out
+  end
+  for child in params:iter_children() do
+    if child:named() then
+      local ok, text = pcall(vim.treesitter.get_node_text, child, bufnr)
+      if ok and text then
+        -- "x: int = 3" -> "x"
+        table.insert(out, (text:gsub("[%s:=,].*$", "")))
+      end
+    end
+  end
+  return out
+end
+
+---Identifiers mentioned anywhere in the body, as a set.
+---@param node userdata
+---@param bufnr integer
+---@return table<string, boolean>
+local function identifiers_used(node, bufnr)
+  local used = {}
+  local body = node:field("body")[1]
+  if not body then
+    return used
+  end
+  local stack = { body }
+  while #stack > 0 do
+    local current = table.remove(stack)
+    if current:type() == "identifier" then
+      local ok, text = pcall(vim.treesitter.get_node_text, current, bufnr)
+      if ok and text then
+        used[text] = true
+      end
+    end
+    for child in current:iter_children() do
+      table.insert(stack, child)
+    end
+  end
+  return used
+end
+
 ---@param node userdata
 ---@param bufnr integer
 ---@return string|nil
@@ -263,6 +311,34 @@ end
 ---@param bufnr integer
 ---@param lang string
 ---@return table[]|nil
+---Line of the first ERROR node, or nil when the file parses.
+---@param root userdata
+---@return integer|nil
+local function first_parse_error(root)
+  if not root:has_error() then
+    return nil
+  end
+  local stack = { root }
+  local earliest
+  while #stack > 0 do
+    local node = table.remove(stack)
+    if node:type() == "ERROR" then
+      local row = node:range()
+      if earliest == nil or row < earliest then
+        earliest = row
+      end
+    end
+    for child in node:iter_children() do
+      if child:has_error() or child:type() == "ERROR" then
+        table.insert(stack, child)
+      end
+    end
+  end
+  return earliest and (earliest + 1) or nil
+end
+
+M._parse_error_lnum = nil
+
 local function treesitter_functions(bufnr, lang)
   local types = function_nodes_for(lang)
   if not types then
@@ -275,6 +351,9 @@ local function treesitter_functions(bufnr, lang)
   end
 
   local ok, trees = pcall(parser.parse, parser)
+  if ok and trees and trees[1] then
+    M._parse_error_lnum = first_parse_error(trees[1]:root())
+  end
   if not ok or not trees or not trees[1] then
     return nil
   end
@@ -291,6 +370,8 @@ local function treesitter_functions(bufnr, lang)
         method = is_method,
         nested_in_function = nested_in_function,
         first_param = first_param_name(node, bufnr),
+        param_names = param_names(node, bufnr),
+        used_identifiers = identifiers_used(node, bufnr),
         private = is_private(node, lang, fname),
         start_lnum = srow + 1,
         end_lnum = erow + 1,
@@ -621,6 +702,10 @@ function M.build(bufnr, opts)
   end
 
   local graph = {
+    -- Where the parse first broke, if it did. Structural analysis of a file
+    -- that does not parse is partly guesswork, and saying so is more useful
+    -- than quietly reporting nothing.
+    parse_error_lnum = (source == "treesitter") and M._parse_error_lnum or nil,
     functions = functions,
     by_name = by_name,
     source = source,

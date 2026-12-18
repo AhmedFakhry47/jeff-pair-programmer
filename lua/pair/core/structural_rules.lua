@@ -242,6 +242,70 @@ function M.loop_invariant_work(context)
   return out
 end
 
+-- R018: the file does not parse ------------------------------------------
+--
+-- Reported on a real file: a stray `hello = ` made the file invalid Python,
+-- and the panel said nothing at all. Every structural rule downstream is
+-- working from a damaged tree at that point, so the honest thing is to say
+-- where it broke rather than report confidently on guesswork.
+function M.parse_error(context)
+  local graph = graph_for(context)
+  if not graph or not graph.parse_error_lnum then
+    return {}
+  end
+
+  return {
+    {
+      rule = "R018",
+      title = "File does not parse",
+      category = "best_practices",
+      severity = "warning",
+      confidence = 0.95,
+      lnum = graph.parse_error_lnum,
+      text = "",
+      reason = "The parser could not read this file from here. Structural findings below this point are unreliable, and completions have less to work with.",
+    },
+  }
+end
+
+-- R019: a parameter the function never uses -------------------------------
+function M.unused_parameter(context)
+  local graph = graph_for(context)
+  if not graph or not graph.accurate then
+    return {}
+  end
+
+  local out = {}
+  for _, fn in ipairs(graph.functions) do
+    if fn.param_names and fn.used_identifiers then
+      for index, name in ipairs(fn.param_names) do
+        -- `self` and `cls` are conventions, not arguments. A leading
+        -- underscore is the established way to say "deliberately unused".
+        local conventional = name == "self" or name == "cls" or name:match("^_")
+        -- The first parameter of a method is the receiver.
+        local receiver = fn.method and index == 1
+        if not conventional and not receiver and name ~= "" and not fn.used_identifiers[name] then
+          table.insert(
+            out,
+            finding("R019", fn, {
+              title = string.format("Parameter `%s` is never used", name),
+              category = "best_practices",
+              severity = "info",
+              confidence = 0.7,
+              reason = string.format(
+                "%s takes `%s` but never mentions it. Either it is dead weight, or the body is not finished.",
+                fn.name,
+                name
+              ),
+            })
+          )
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- R017: a method nested inside another method ----------------------------
 --
 -- `def forward(self, x)` indented one level too far ends up inside
@@ -362,6 +426,8 @@ M.all = {
   { id = "R015", run = M.unused_local_function },
   { id = "R016", run = M.complexity },
   { id = "R017", run = M.nested_method },
+  { id = "R018", run = M.parse_error },
+  { id = "R019", run = M.unused_parameter },
 }
 
 return M
