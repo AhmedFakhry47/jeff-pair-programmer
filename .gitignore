@@ -42,3 +42,4 @@ CLAUDE.md
 # README embeds is tracked deliberately (demo/pair-demo.gif); the rest is not,
 # since binaries in history cannot be removed later.
 demo/out/
+.parsers/

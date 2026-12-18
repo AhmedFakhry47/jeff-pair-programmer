@@ -5,6 +5,15 @@
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 
+-- Treesitter parsers built by scripts/install-parsers.sh. Neovim bundles only
+-- a handful, and without python and javascript the structural rules fall back
+-- to the heuristic - so CI would measure a different tool from the one people
+-- run. Optional: absent, the accuracy-dependent rules simply decline.
+local parser_dir = vim.env.PAIR_PARSER_DIR or (root .. "/.parsers")
+if vim.fn.isdirectory(parser_dir .. "/parser") == 1 then
+  vim.opt.runtimepath:prepend(parser_dir)
+end
+
 -- Make `lua/` importable and expose plugin/ for the user-command spec.
 package.path = table.concat({
   root .. "/lua/?.lua",

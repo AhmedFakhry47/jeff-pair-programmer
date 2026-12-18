@@ -28,6 +28,12 @@ jobs:
       - name: Version
         run: nvim --version
 
+      - name: Treesitter parsers
+        # Neovim bundles only c, lua, vim, vimdoc, query and markdown. Without
+        # python and javascript the structural rules decline and CI measures a
+        # different tool from the one people run.
+        run: ./scripts/install-parsers.sh
+
       - name: Test suite
         run: make test
 
