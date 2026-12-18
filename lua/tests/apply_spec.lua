@@ -54,7 +54,60 @@ local function eq_fix(bufnr, lnum, col)
 end
 
 describe("apply_current", function()
-  it("applies the fix covering the cursor line and only that one", function()
+  it("applies ONE line of a multi-line suggestion, keeping the rest", function()
+    -- <leader>al takes a line; <leader>aa takes the whole thing. They used to
+    -- do the same thing, which made the pair pointless.
+    with_suggestions({ "def totals(rows):", "    " }, function(bufnr)
+      return {
+        {
+          rule = "LLM",
+          provider = "local_llm",
+          category = "completion",
+          title = "Complete 3 lines",
+          severity = "hint",
+          confidence = 0.6,
+          lnum = 2,
+          changedtick = vim.api.nvim_buf_get_changedtick(bufnr),
+          fix = {
+            kind = "insert_lines",
+            start_lnum = 2,
+            start_col = 4,
+            end_lnum = 2,
+            end_col = 4,
+            replacement = { "total = 0", "    for row in rows:", "        total += row" },
+          },
+        },
+      }
+    end, function(bufnr)
+      vim.api.nvim_win_set_cursor(0, { 2, 4 })
+      expect.truthy(agent.apply_current(bufnr))
+
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      expect.equal(lines[2], "    total = 0", "one line landed")
+      expect.equal(#lines, 2, "and only one")
+
+      local left = state.get_suggestions(bufnr)[1]
+      expect.equal(#left.fix.replacement, 3, "a leading break plus the two remaining lines")
+      expect.matches(left.title, "2 more line")
+      expect.equal(
+        left.changedtick,
+        vim.api.nvim_buf_get_changedtick(bufnr),
+        "re-anchored to the buffer as it is now, or the next accept is refused as stale"
+      )
+
+      -- And the whole-block key finishes the job.
+      ui.state.cursor = 1
+      agent.accept()
+      expect.same(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), {
+        "def totals(rows):",
+        "    total = 0",
+        "    for row in rows:",
+        "        total += row",
+      }, "al then aa gives the same result as aa alone")
+    end)
+  end)
+
+  it("applies a single-line fix outright", function()
     with_suggestions({
       "if (a == 1) {",
       "  const b = 2;",
@@ -68,7 +121,7 @@ describe("apply_current", function()
 
       expect.truthy(applied)
       local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-      expect.equal(lines[4], "if (c === 3) {}", "the fix on the cursor line applied")
+      expect.equal(lines[4], "if (c === 3) {}", "a one-line fix has no partial form")
       expect.equal(lines[1], "if (a == 1) {", "the other line is untouched")
     end)
   end)

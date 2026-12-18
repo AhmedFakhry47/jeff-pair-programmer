@@ -428,6 +428,93 @@ local function fixes_overlap(a, b)
   return a.start_col < b.end_col and b.start_col < a.end_col
 end
 
+---Apply the FIRST LINE of a suggestion, returning what is left (ISS-035).
+---
+---Shared by the panel keymaps and the inline ghost, so "one line" means the
+---same thing wherever it is pressed.
+---@param bufnr integer
+---@param suggestion table
+---@return table|nil remainder nil when the whole thing was applied
+---@return string|nil err
+function M.apply_first_line(bufnr, suggestion)
+  local lines = vim.deepcopy(suggestion.fix.replacement or {})
+
+  -- A leading blank is a positioning instruction - "start on the next line" -
+  -- not a line anyone means to accept, so it travels with the first real one.
+  local take = 1
+  if (lines[1] or ""):gsub("%s+$", "") == "" and #lines > 1 then
+    take = 2
+  end
+
+  if #lines <= take then
+    local ok, err = M.apply_fix(bufnr, suggestion.fix)
+    if not ok then
+      return nil, err
+    end
+    return nil, nil
+  end
+
+  local head = vim.list_slice(lines, 1, take)
+  local rest = vim.list_slice(lines, take + 1, #lines)
+
+  local ok, err = M.apply_fix(bufnr, {
+    kind = #head > 1 and "insert_lines" or "insert",
+    start_lnum = suggestion.fix.start_lnum,
+    start_col = suggestion.fix.start_col,
+    end_lnum = suggestion.fix.end_lnum,
+    end_col = suggestion.fix.end_col,
+    replacement = head,
+  })
+  if not ok then
+    return nil, err
+  end
+
+  -- Count the suggestion once however many lines are taken from it, or the
+  -- ranker sees one accepted completion as several.
+  if not suggestion._partially_accepted then
+    suggestion._partially_accepted = true
+    pcall(feedback.record, suggestion, "accepted", feedback_extra(bufnr))
+  end
+
+  local anchor_lnum = suggestion.fix.start_lnum + (#head - 1)
+  local anchor_col = (#head == 1) and ((suggestion.fix.start_col or 0) + #head[1]) or #(head[#head] or "")
+
+  local remainder = vim.tbl_deep_extend("force", {}, suggestion)
+  remainder._partially_accepted = true
+  -- Re-anchored to the buffer as it is NOW. Inheriting the original tick made
+  -- the staleness guard reject the remainder, so <leader>aa after <leader>al
+  -- silently applied nothing.
+  remainder.changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
+  remainder.fix = {
+    kind = "insert_lines",
+    start_lnum = anchor_lnum,
+    start_col = anchor_col,
+    end_lnum = anchor_lnum,
+    end_col = anchor_col,
+    replacement = vim.list_extend({ "" }, rest),
+  }
+  remainder.text = rest[1]
+  remainder.title = string.format("Complete %d more line(s): %s", #rest, (rest[1] or ""):gsub("^%s+", ""))
+
+  pcall(vim.api.nvim_win_set_cursor, 0, {
+    math.min(anchor_lnum, vim.api.nvim_buf_line_count(bufnr)),
+    anchor_col,
+  })
+
+  -- The panel must offer the remainder, not the original block again.
+  local current = state.get_suggestions(bufnr) or {}
+  for index, entry in ipairs(current) do
+    if entry == suggestion then
+      current[index] = remainder
+      break
+    end
+  end
+  pcall(state.set_suggestions, bufnr, current)
+  pcall(ui.show_recommendations, current, bufnr)
+
+  return remainder, nil
+end
+
 ---Apply the fix covering the cursor line (ISS-028).
 ---
 ---Panel selection is list order, not cursor position, so `accept` can edit
@@ -461,8 +548,33 @@ function M.apply_current(bufnr)
   end)
 
   local chosen = candidates[1]
-  ui.state.cursor = chosen.index
-  M.accept()
+
+  -- Refuse to edit a buffer that moved on since the suggestion was made.
+  local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+  if chosen.suggestion.changedtick and chosen.suggestion.changedtick ~= tick then
+    vim.notify("pair.nvim: buffer changed since this suggestion was made - re-run :PairAnalyze", vim.log.levels.WARN)
+    return false
+  end
+
+  -- One line, not the whole block: <leader>al is "take this much", while
+  -- <leader>aa is "take all of it".
+  local remainder, err = M.apply_first_line(bufnr, chosen.suggestion)
+  if err then
+    vim.notify("pair.nvim: could not apply: " .. tostring(err), vim.log.levels.ERROR)
+    return false
+  end
+
+  if remainder == nil then
+    -- Fully applied; drop it from the panel as accept() would.
+    pcall(state.accept_suggestion, bufnr, chosen.suggestion)
+    ui.remove(chosen.index)
+    M.schedule_analysis(bufnr)
+  else
+    local ghost_ui = require("pair.ui.ghost")
+    if ghost_ui.visible() or ghost_ui.enabled() then
+      ghost_ui.show(bufnr, remainder)
+    end
+  end
   return true
 end
 

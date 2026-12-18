@@ -28,29 +28,29 @@ command("PairApplyAll", function()
   )
 end, { desc = "Apply every applyable fix in this buffer, as one undo step" })
 
-command("PairApplyLine", function(opts)
+command("PairApplyLine", function()
+  -- One line of the suggestion under the cursor. The buffer-range operation
+  -- is :PairApplyRange - sharing one name for "a line of the suggestion" and
+  -- "a range of buffer lines" was genuinely confusing.
+  require("pair.core.agent").apply_current()
+end, { desc = "Apply one line of the suggestion on the cursor line" })
+
+command("PairApplyRange", function(opts)
   local agent = require("pair.core.agent")
-
-  -- No range given: the cursor line, picking the most confident fix on it.
-  -- `:42PairApplyLine` or `:10,20PairApplyLine` or a visual selection: apply
-  -- every fix starting in that range.
-  if opts.range == 0 then
-    agent.apply_current()
-    return
-  end
-
-  local applied, skipped = agent.apply_range(nil, opts.line1, opts.line2)
+  local line1 = opts.range > 0 and opts.line1 or 1
+  local line2 = opts.range > 0 and opts.line2 or vim.api.nvim_buf_line_count(0)
+  local applied, skipped = agent.apply_range(nil, line1, line2)
   vim.notify(
     string.format(
       "pair.nvim: applied %d fix(es) in lines %d-%d%s",
       applied,
-      opts.line1,
-      opts.line2,
+      line1,
+      line2,
       skipped > 0 and (", skipped " .. skipped) or ""
     ),
     vim.log.levels.INFO
   )
-end, { desc = "Apply the fix on the cursor line, or every fix in a given line range", range = true })
+end, { desc = "Apply every rule fix starting in the given line range", range = true })
 
 command("PairToggle", function()
   require("pair").toggle()

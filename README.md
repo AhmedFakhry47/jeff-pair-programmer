@@ -31,7 +31,7 @@ It is a strong context-aware assistant. It is not a peer. A 3B local model has
 limits, and this README would rather say so than imply otherwise.
 
 ```
-make check    # lint + format + test (321 assertions) + smoke + eval
+make check    # lint + format + test (322 assertions) + smoke + eval
 ```
 
 **v0.2.0** — verified in CI on Neovim **0.10.4, 0.11.3, stable and nightly**.
@@ -130,9 +130,17 @@ Suggestions marked `*` carry a fix. There are two ways to apply one:
 - **From inside the panel:** `<leader>af` to focus it, `j`/`k` to move, `<CR>`
   to apply, `q` to return the cursor to your code.
 - **Inline, where the cursor is:** model completions also render as ghost text
-  at the cursor. `<Tab>` takes the whole block; `<C-l>` takes **one line** and
-  re-draws the rest, so a suggestion that is right for three lines and wrong
-  after that is still worth having.
+  at the cursor.
+
+Whole thing or one line, on both surfaces:
+
+| | whole suggestion | one line of it |
+|---|---|---|
+| from your code | `<leader>aa` | `<leader>al` |
+| inline, in insert mode | `<Tab>` | `<C-l>` |
+
+A suggestion that is right for three lines and wrong after that is still worth
+having; taking a line re-draws the rest so you can keep going or stop.
 
 Either way it is a single undoable edit. Unmarked suggestions have no safe
 mechanical fix, so applying jumps to the line instead - the panel footer says
@@ -153,7 +161,8 @@ the rule findings. One suggestion, two surfaces.
 | Command | Description |
 |---------|-------------|
 | `:PairAnalyze` | Analyse the current buffer immediately |
-| `:PairApplyLine` | Apply the fix on the cursor line. Takes a range: `:42PairApplyLine`, `:10,20PairApplyLine`, `:'<,'>PairApplyLine` |
+| `:PairApplyLine` | Apply one line of the suggestion on the cursor line |
+| `:PairApplyRange` | Apply every rule fix starting in a range: `:42PairApplyRange`, `:10,20PairApplyRange`, `:'<,'>PairApplyRange` |
 | `:PairApplyAll` | Apply every rule fix in the buffer, as one undo step |
 | `:PairFocus` | Move the cursor into the suggestion panel |
 | `:PairToggle` | Toggle the suggestion panel |
@@ -176,7 +185,7 @@ suggestion panel.
 | Scope | Key | Action |
 |-------|-----|--------|
 | global | `<leader>aa` | **Apply the selected suggestion, without leaving your code** |
-| global | `<leader>al` | Apply the fix on the cursor line |
+| global | `<leader>al` | Apply **one line** of the suggestion on the cursor line |
 | global | `<leader>aA` | Apply every rule fix in the buffer, as one undo step |
 | global | `<leader>af` | Focus the panel |
 | insert | `<Tab>` | Accept the whole inline completion (configurable) |
@@ -460,7 +469,7 @@ overwrite your language server's diagnostics.
 ## Development
 
 ```bash
-make test         # 321 assertions in a real Neovim (no external deps)
+make test         # 322 assertions in a real Neovim (no external deps)
 make smoke        # load as a user would; fails on ANY error output
 make eval         # precision/recall over eval/corpus vs the committed baseline
 make eval-update  # re-record the baseline (only for reviewed improvements)
