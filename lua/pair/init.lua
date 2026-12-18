@@ -151,6 +151,23 @@ function M.debug_info()
       end
       return { backend = g.source, accurate = g.accurate, functions = #g.functions }
     end)(),
+    -- "Why is the panel not showing?" is the most common question this
+    -- command gets asked, and it could not answer it.
+    ui = (function()
+      local ui = require("pair.ui.rendering_engine")
+      local cfg = config.get().ui
+      return {
+        layout = cfg.layout,
+        auto_open = cfg.auto_open,
+        width = cfg.width,
+        suggestions_window_open = ui.is_open(),
+        quality_window_open = ui.quality_is_open(),
+        suggestions_listed = #(ui.state.suggestions or {}),
+        findings_listed = #(ui.state.quality_suggestions or {}),
+        ghost_enabled = require("pair.ui.ghost").enabled(),
+        ghost_visible = require("pair.ui.ghost").visible(),
+      }
+    end)(),
     statistics = require("pair.core.state_manager").get_statistics(),
     integrations = require("pair.integrations").available(),
     skills = require("pair.skills").list(),
@@ -161,7 +178,7 @@ end
 -- is small, there is no completion benchmark yet, and the interactive UI has
 -- only been exercised briefly. 1.0 should mean "the interfaces are stable and
 -- measured", which is not yet true.
-M.version = "0.1.0"
+M.version = "0.3.0"
 
 return setmetatable(M, {
   __index = function(_, key)

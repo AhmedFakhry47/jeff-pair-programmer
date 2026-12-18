@@ -360,10 +360,19 @@ describe("integration", function()
     it("debug_info reports the current state", function()
       pair.setup({ filetypes = { "javascript" } })
       local info = pair.debug_info()
-      expect.equal(info.version, "0.1.0")
+      -- Pinned to the tag so the two cannot drift: the version was still
+      -- reporting 0.1.0 three releases later, which is misleading in exactly
+      -- the situation where someone is checking which build is loaded.
+      expect.equal(info.version, "0.3.0")
       expect.truthy(info.running)
       expect.equal(type(info.statistics), "table")
       expect.equal(type(info.integrations), "table")
+
+      -- Panel state: the most common question this command is asked.
+      expect.equal(type(info.ui), "table")
+      expect.equal(type(info.ui.suggestions_window_open), "boolean")
+      expect.equal(type(info.ui.quality_window_open), "boolean")
+      expect.equal(info.ui.layout, require("pair.config").get().ui.layout)
     end)
   end)
 end)
