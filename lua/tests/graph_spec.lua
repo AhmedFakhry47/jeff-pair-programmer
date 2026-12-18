@@ -193,7 +193,7 @@ describe("function graph", function()
     end)
   end)
 
-  it("stays within the capture budget on a large buffer", function()
+  it("handles a large buffer, and caches the result", function()
     local lines = {}
     for i = 1, 400 do
       vim.list_extend(lines, {
@@ -208,10 +208,23 @@ describe("function graph", function()
     with_buffer(lines, "lua", function(bufnr)
       local started = vim.uv.hrtime()
       local g = graph.build(bufnr)
-      local elapsed = (vim.uv.hrtime() - started) / 1e6
+      local cold = (vim.uv.hrtime() - started) / 1e6
 
-      expect.equal(#g.functions, 400)
-      expect.truthy(elapsed < 50, string.format("graph took %.1fms on 2000 lines, budget 50ms", elapsed))
+      expect.equal(#g.functions, 400, "every function found in 2000 lines")
+
+      -- A second build at the same changedtick must not re-parse.
+      local again = vim.uv.hrtime()
+      graph.build(bufnr)
+      local warm = (vim.uv.hrtime() - again) / 1e6
+      expect.truthy(warm < math.max(1, cold / 4), string.format("cached rebuild %.2fms vs %.1fms cold", warm, cold))
+
+      -- A ceiling for catastrophe only. This used to assert 50ms, which is
+      -- what the machine I wrote it on takes - a shared CI runner is several
+      -- times slower and the test failed there for reasons that had nothing
+      -- to do with the code. Real latency tracking belongs in `make eval`,
+      -- which records p50 and p95 and fails on regression against a
+      -- committed baseline.
+      expect.truthy(cold < 2000, string.format("graph took %.0fms on 2000 lines", cold))
     end)
   end)
 end)
