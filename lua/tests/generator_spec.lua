@@ -42,6 +42,36 @@ describe("recommendation_generator", function()
     expect.equal(#out, 2)
   end)
 
+  it("never drops the completion to make room for findings", function()
+    -- Six rule findings and one completion with max_count = 6 removed the
+    -- completion entirely: the only entry with an action attached, cut
+    -- because it ranked seventh. Reported as "the suggestions pane is empty".
+    local items = {}
+    for i = 1, 6 do
+      table.insert(items, { rule = "R0" .. i, category = "performance", confidence = 0.9, title = "finding " .. i })
+    end
+    table.insert(items, { rule = "LLM", category = "completion", confidence = 0.6, title = "Complete 4 lines" })
+
+    local out = generator.truncate(items, 6)
+
+    expect.equal(#out, 6, "still within the budget")
+    local has_completion = false
+    for _, s in ipairs(out) do
+      if s.category == "completion" then
+        has_completion = true
+      end
+    end
+    expect.truthy(has_completion, "the completion survives; a finding is dropped instead")
+  end)
+
+  it("leaves a list without completions alone", function()
+    local items = {}
+    for i = 1, 5 do
+      table.insert(items, { rule = "R0" .. i, category = "style", confidence = 0.5 })
+    end
+    expect.equal(#generator.truncate(items, 3), 3)
+  end)
+
   it("formats with every field the UI expects", function()
     local out = generator.format({ { rule = "R001", lnum = 4 } })
     local s = out[1]

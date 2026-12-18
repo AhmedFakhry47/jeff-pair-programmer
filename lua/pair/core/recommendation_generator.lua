@@ -77,9 +77,45 @@ function M.truncate(suggestions, max)
   if #suggestions <= max then
     return suggestions
   end
+
+  -- A completion is not competing with the findings for a slot: it is the
+  -- only entry with an action attached, and the one the user is waiting for.
+  -- Truncating a ranked list by score let six rule findings push it out
+  -- entirely - which is exactly the failure the split layout was supposed to
+  -- prevent, and did not, because the cut happens here rather than in the UI.
+  local completions, findings = {}, {}
+  for _, s in ipairs(suggestions) do
+    if type(s) == "table" and s.category == "completion" then
+      table.insert(completions, s)
+    else
+      table.insert(findings, s)
+    end
+  end
+
+  if #completions == 0 then
+    return vim.list_slice(suggestions, 1, max)
+  end
+
+  -- Keep the best completion, then fill the rest of the budget with findings
+  -- in their existing rank order.
+  local kept = { completions[1] }
+  for _, s in ipairs(findings) do
+    if #kept >= max then
+      break
+    end
+    table.insert(kept, s)
+  end
+
+  -- Restore the original relative order so the panel does not jump around.
+  local keep = {}
+  for _, s in ipairs(kept) do
+    keep[s] = true
+  end
   local out = {}
-  for i = 1, max do
-    out[i] = suggestions[i]
+  for _, s in ipairs(suggestions) do
+    if keep[s] then
+      table.insert(out, s)
+    end
   end
   return out
 end
