@@ -178,7 +178,7 @@ end
 -- is small, there is no completion benchmark yet, and the interactive UI has
 -- only been exercised briefly. 1.0 should mean "the interfaces are stable and
 -- measured", which is not yet true.
-M.version = "0.3.0"
+M.version = "0.4.0"
 
 return setmetatable(M, {
   __index = function(_, key)
