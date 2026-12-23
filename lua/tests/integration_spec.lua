@@ -363,7 +363,7 @@ describe("integration", function()
       -- Pinned to the tag so the two cannot drift: the version was still
       -- reporting 0.1.0 three releases later, which is misleading in exactly
       -- the situation where someone is checking which build is loaded.
-      expect.equal(info.version, "0.3.0")
+      expect.equal(info.version, "0.4.0")
       expect.truthy(info.running)
       expect.equal(type(info.statistics), "table")
       expect.equal(type(info.integrations), "table")
