@@ -16,6 +16,35 @@ command("PairAnalyze", function()
   vim.notify(string.format("pair.nvim: %d suggestion(s)", #suggestions), vim.log.levels.INFO)
 end, { desc = "Analyse the current buffer now" })
 
+command("PairResize", function(opts)
+  local ui = require("pair.ui.rendering_engine")
+  local args = vim.split(vim.trim(opts.args), "%s+")
+
+  if args[1] == "" or args[1] == "show" then
+    vim.notify(table.concat(ui.geometry_report(), "\n"), vim.log.levels.INFO)
+    return
+  end
+  if args[1] == "reset" then
+    require("pair.config").setup({})
+    if ui.is_open() then
+      ui.open()
+      ui.render()
+    end
+    vim.notify("pair.nvim: geometry reset to defaults", vim.log.levels.INFO)
+    return
+  end
+  ui.resize(args[1], args[2])
+end, {
+  desc = "Resize the panel: :PairResize suggestions 12 | width 0.5 | quality +4 | show | reset",
+  nargs = "*",
+  complete = function(_, line)
+    if #vim.split(vim.trim(line), "%s+") > 2 then
+      return {}
+    end
+    return { "width", "suggestions", "quality", "height", "show", "reset" }
+  end,
+})
+
 command("PairFocus", function(opts)
   -- :PairFocus quality goes straight to the code-quality pane.
   local pane = (opts.args ~= "" and opts.args) or nil
