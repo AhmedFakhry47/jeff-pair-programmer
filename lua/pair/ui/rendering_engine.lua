@@ -570,6 +570,22 @@ function M.apply_panel_keymaps(buf)
   map(km.reject, function()
     agent().reject()
   end, "pair: reject suggestion")
+  -- Resize from inside the pane you are looking at. The pane that has focus
+  -- is the one being adjusted, which is the only mapping that needs no
+  -- explanation.
+  map("+", function()
+    M.resize(M.state.active_pane == "quality" and "quality" or "suggestions", "+2")
+  end, "pair: taller")
+  map("-", function()
+    M.resize(M.state.active_pane == "quality" and "quality" or "suggestions", "-2")
+  end, "pair: shorter")
+  map(">", function()
+    M.resize("width", config.get().ui.width <= 1 and "+0.05" or "+5")
+  end, "pair: wider")
+  map("<", function()
+    M.resize("width", config.get().ui.width <= 1 and "-0.05" or "-5")
+  end, "pair: narrower")
+
   -- Closing from inside the panel must hand the cursor back, or focus is
   -- stranded in a float that no longer exists.
   map(km.close, function()
@@ -653,6 +669,89 @@ function M.unfocus()
     end
   end
   return false
+end
+
+---Adjust the panel without restarting (ISS-039).
+---
+---Session-only: this changes the running configuration, not the file. A tool
+---that edits someone's config behind their back is a tool they stop trusting,
+---and the numbers you want are the ones you found by trying, so `:PairResize
+---show` prints them back as a snippet to paste.
+---@param what string "width" | "suggestions" | "quality" | "height"
+---@param value number|string absolute, or "+2" / "-2" to step
+---@return boolean changed
+function M.resize(what, value)
+  local ui = config.get().ui
+
+  local current = ({
+    width = ui.width,
+    suggestions = ui.suggestion_height or 8,
+    quality = ui.quality_height,
+    height = ui.height,
+  })[what]
+
+  if current == nil and what == "quality" then
+    -- Unset means "fill the rest"; stepping from there starts at what is
+    -- currently on screen rather than from nothing.
+    current = M.quality_is_open() and vim.api.nvim_win_get_config(M.state.quality_win).height or 10
+  end
+
+  if current == nil then
+    vim.notify("pair.nvim: resize what? width | suggestions | quality | height", vim.log.levels.WARN)
+    return false
+  end
+
+  local target
+  if type(value) == "string" and value:match("^[+-]") then
+    target = current + tonumber(value)
+  else
+    target = tonumber(value)
+  end
+
+  if target == nil then
+    vim.notify("pair.nvim: resize needs a number, or +n / -n", vim.log.levels.WARN)
+    return false
+  end
+
+  if what == "width" then
+    -- A fraction below 1 stays a fraction; anything else is columns.
+    ui.width = (target <= 1) and math.max(0.1, math.min(1.0, target)) or math.max(20, target)
+  elseif what == "suggestions" then
+    ui.suggestion_height = math.max(3, math.floor(target))
+  elseif what == "quality" then
+    ui.quality_height = math.max(3, math.floor(target))
+  elseif what == "height" then
+    ui.height = math.max(3, math.floor(target))
+  end
+
+  if M.is_open() then
+    M.open()
+    M.render()
+  end
+  return true
+end
+
+---The current geometry, and the same thing as a config snippet.
+---@return string[]
+function M.geometry_report()
+  local ui = config.get().ui
+  return {
+    string.format(
+      "pair.nvim: layout=%s width=%s suggestions=%s quality=%s",
+      ui.layout,
+      tostring(ui.width),
+      tostring(ui.suggestion_height),
+      tostring(ui.quality_height or "fill")
+    ),
+    "to keep it, put this in your spec:",
+    "  ui = {",
+    string.format("    layout = %q,", ui.layout),
+    string.format("    width = %s,", tostring(ui.width)),
+    string.format("    suggestion_height = %s,", tostring(ui.suggestion_height)),
+    ui.quality_height and string.format("    quality_height = %s,", tostring(ui.quality_height))
+      or "    -- quality_height unset: fills the rest",
+    "  },",
+  }
 end
 
 ---Tear everything down (plugin unload / VimLeavePre).

@@ -182,6 +182,7 @@ the rule findings. One suggestion, two surfaces.
 | `:PairApplyRange` | Apply every rule fix starting in a range: `:42PairApplyRange`, `:10,20PairApplyRange`, `:'<,'>PairApplyRange` |
 | `:PairApplyAll` | Apply every rule fix in the buffer, as one undo step |
 | `:PairFocus` | Move the cursor into a panel — `:PairFocus quality` |
+| `:PairResize` | Adjust without restarting — `:PairResize suggestions 12`, `width 0.5`, `quality +4`, `show`, `reset` |
 | `:PairToggle` | Toggle the suggestion panel |
 | `:PairExplain` | Print full detail for the selected suggestion |
 | `:PairPause` / `:PairResume` | Pause / resume suggestions for the session |
@@ -206,6 +207,8 @@ suggestion panel.
 | global | `<leader>aA` | Apply every rule fix in the buffer, as one undo step |
 | global | `<leader>af` | Focus a panel (the one with something to review) |
 | global | `<leader>aq` | Focus the code-quality panel directly |
+| panel | `+` / `-` | Make the focused pane taller / shorter |
+| panel | `>` / `<` | Make both panes wider / narrower |
 | insert | `<Tab>` | Accept the whole inline completion (configurable) |
 | insert | `<C-l>` | Accept down to the highlighted line (one line by default) |
 | insert | `<M-Down>` / `<M-Up>` | Walk the highlight through the proposed block |
@@ -283,6 +286,8 @@ require("pair").setup({
     height = 20,                   -- rows, single layout
     suggestion_height = 8,         -- rows for the top pane when split
     quality_height = nil,          -- rows for the bottom pane; nil fills the rest
+    -- All of these can be changed live with :PairResize; `:PairResize show`
+    -- prints what you arrived at as a snippet to paste back here.
     position = "right",            -- or "left"
     ghost = {
       enabled = true,              -- draw completions at the cursor
